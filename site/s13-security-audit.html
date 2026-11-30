@@ -1,0 +1,61 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vibe Code Security Audit</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Abel&family=Bree+Serif&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="ws.css">
+<style>
+.page{max-width:860px;margin:0 auto;display:grid;gap:22px}
+.page>*{min-width:0}
+.ws p{margin:0 0 10px;max-width:68ch}
+.ws pre{font-family:var(--mono);font-size:13px;line-height:1.55;white-space:pre-wrap;background:var(--bg);border:1px solid var(--line-soft);border-radius:3px;padding:12px 14px;margin:8px 0 10px;color:var(--fg)}
+.ws .copy{font:inherit;font-size:15px;background:var(--bar);color:var(--bar-fg);border:0;border-radius:4px;padding:7px 14px;cursor:pointer}
+.ws .copied{margin-left:10px;color:var(--ok);font-size:14px}
+</style></head><body>
+
+<main class="page">
+  <nav aria-label="Puzzles" style="font-size:14px;letter-spacing:.02em"><a href="index.html" style="color:var(--head);text-underline-offset:3px">← All puzzles</a></nav>
+
+  <header class="ws">
+    <div class="eyebrow">Coding with GPT · Session 13 · In class</div>
+    <h1>Vibe code security audit</h1>
+    <p>Have your own AI (Codex or whatever you use) check your team's repo for the code-and-config half of security. Open your repo in it, paste the prompt below, and read what comes back. The prompt tells it to report only, so it won't change your code or show any secret's value.</p>
+    <p class="muted">If your app runs entirely in the browser, with no server or database, expect most items to come back N/A. That's a real answer, and the process questions in <a href="s13-the-rest.html">The Rest</a> matter more for you.</p>
+  </header>
+
+  <section class="ws panel">
+    <h2>The prompt</h2>
+    <pre id="prompt">Audit this repository for basic security gaps. Report only: don&#x27;t change any code, and never print the value of a secret (say where it is, not what it is).
+
+Check each item below. For each one, say OK, GAP, or N/A (doesn&#x27;t apply to this app, and why), with the file and line where you found it. If the app has no server or database, say so up front and keep those items to one line each.
+
+1. Secrets: API keys, passwords, or tokens in the code, in config files, or anywhere in the git history. Anything a browser downloads counts as public. Placeholders like &quot;your-key-here&quot; in a README aren&#x27;t findings.
+2. Dependencies: packages that are outdated, have known vulnerabilities, or look misspelled or unmaintained.
+3. Authentication: how users sign in, and whether any page or endpoint that should need a sign-in doesn&#x27;t.
+4. Authorization: whether every read and write of data checks what this user is allowed to do. Look at database or storage rules (e.g., Firebase rules, Postgres row-level security) and server endpoints. A check that only happens in the UI doesn&#x27;t count.
+5. Input: whether user input is validated where it&#x27;s used (server, database query, file path, AI prompt), not just in the form.
+6. AI features (if any): whether content the AI reads (documents, web pages, user text, tool results) can turn into instructions; whether the AI&#x27;s credentials can do more than its job needs; whether consequential actions (sending, paying, deleting) need a person to approve.
+7. Logging: whether you could tell who did what after the fact, and whether sensitive data (passwords, tokens, personal information) ends up in logs.
+8. Pipeline: whether anything checks for secrets or vulnerable dependencies before deploy (e.g., GitHub secret scanning, Dependabot, a CI step).
+
+Finish with the three findings you&#x27;d fix first, ranked by likelihood times impact, each in one or two sentences a non-engineer could act on.</pre>
+    <button class="copy" type="button" id="copy">Copy the prompt</button><span class="copied" id="copied" hidden>Copied</span>
+  </section>
+
+  <section class="ws panel">
+    <h2>Be ready to explain</h2>
+    <ol>
+      <li>Your top three findings, and why those three before anything else.</li>
+      <li>One finding you checked yourself, in the file or setting it pointed to. Was the AI right?</li>
+      <li>Which of your findings is code your AI could fix, and which needs a decision or a process from your team?</li>
+    </ol>
+  </section>
+</main>
+<script>
+document.getElementById("copy").onclick=async()=>{
+  const t=document.getElementById("prompt").textContent;
+  try{ await navigator.clipboard.writeText(t); }
+  catch(e){ const r=document.createRange(); r.selectNodeContents(document.getElementById("prompt")); const s=getSelection(); s.removeAllRanges(); s.addRange(r); try{document.execCommand("copy");}catch(_){} }
+  document.getElementById("copied").hidden=false;
+};
+</script>
+<div class="site-version" style="position:fixed;right:6px;bottom:4px;font:10px/1 system-ui,sans-serif;color:#999;opacity:.7;pointer-events:none">__SITE_VERSION__</div>
+</body></html>
