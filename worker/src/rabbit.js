@@ -130,7 +130,10 @@ export async function rabbitPick(b, env, team, cors, { json, fetchWithRetry, ran
     const p = toolInput(await res.json(), "pick_function");
     // Some replies put a nested object in as a JSON string; read it either way.
     if (p) for (const k of ["skip", "reading", "zoom", "call_site"]) p[k] = unstring(p[k]);
-    if (p && p.reading) p.reading.steps = unstring(p.reading.steps);
+    if (p && isObj(p.reading)) {
+      const st = unstring(p.reading.steps);
+      p.reading.steps = Array.isArray(st) ? st : typeof st === "string" ? st.split(/\n+/).map(x => x.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim()).filter(Boolean) : [];
+    }
     if (!p || !isObj(p.reading) || !isObj(p.zoom) || !p.reading.does || !p.zoom.story) { why = "the reply was missing parts"; continue; }
     const x = extract(slice, p);
     if (x.error) { why = x.error; continue; }
@@ -157,7 +160,18 @@ export async function rabbitPick(b, env, team, cors, { json, fetchWithRetry, ran
   return json({ pick: forPage(id, at, pick), ...(await picksLeft(env, team)) }, 200, cors);
 }
 
-function unstring(v) { if (typeof v !== "string") return v; try { return JSON.parse(v); } catch { return v; } }
+// Some replies put a nested object in as a JSON string, and now and then as the tool-call markup itself
+// (<parameter name="does">…). Read all three.
+export function unstring(v) {
+  if (typeof v !== "string") return v;
+  try { return JSON.parse(v); } catch {}
+  if (v.includes("<parameter name=")) {
+    const o = {}, re = /<parameter name="([\w-]+)">([\s\S]*?)(?=<\/parameter>|<parameter name=|$)/g; let m;
+    while ((m = re.exec(v))) o[m[1]] = unstring(m[2].trim());
+    if (Object.keys(o).length) return o;
+  }
+  return v;
+}
 const isObj = v => v && typeof v === "object" && !Array.isArray(v);
 
 // The lines around where the function is called (the page shows them in a scroll box, centered on the call), if the AI found it in the slice.
