@@ -5,7 +5,7 @@
 import { QUESTIONS, SECTIONS, ENGINEERING_IDEAS } from "../../site/audit/rubric.js";
 import puppeteer from "@cloudflare/puppeteer";
 import { ANTHROPIC_URL, aiBody, aiHeaders, toolInput, apiError, pingAI } from "./ai.js";
-import { rabbitPick, rabbitLoad, rabbitCheck } from "./rabbit.js";
+import { rabbitPick, rabbitLoad, rabbitCheck, rabbitSignin, rabbitTeam } from "./rabbit.js";
 import { buildSlice, sliceText, readable, priority, MAX_SLICE_CHARS, MAX_FILE_CHARS } from "../../site/audit/slice.js";
 
 const MAX_TOKENS = 12000;
@@ -28,7 +28,11 @@ export async function audit(request, env, path, cors) {
     if (action === "team") return await createTeam(b, env, cors);
     if (action === "results") return await results(b, env, cors);
     if (action === "classteams") return await setClassTeams(b, env, cors);
-    const team = await teamFromToken(env, b.token);
+    const helpers = { json, fetchWithRetry, randomToken, sha256, classCodeOk, normEmail };
+    if (action === "rabbitsignin") return await rabbitSignin(b, env, cors, helpers);
+    // The game takes a team's audit link or its own sign-in key; the sign-in key opens nothing else.
+    const isRabbit = action.startsWith("rabbit");
+    const team = await teamFromToken(env, b.token) || (isRabbit ? await rabbitTeam(env, b.token, sha256) : null);
     if (!team) return json({ error: "That team link isn't valid any more. Ask a teammate for the current link." }, 401, cors);
     if (action === "load") return json(await view(env, team), 200, cors);
     if (action === "save") return await save(b, env, team, cors);
@@ -40,7 +44,6 @@ export async function audit(request, env, path, cors) {
     if (action === "reset") return await reset(env, team, cors);
     if (action === "pingai") return await pingAll(env, team, cors);
     if (action === "ask") return await ask(b, env, team, cors);
-    const helpers = { json, fetchWithRetry, randomToken };
     if (action === "rabbitpick") return await rabbitPick(b, env, team, cors, helpers);
     if (action === "rabbitload") return await rabbitLoad(b, env, team, cors, helpers);
     if (action === "rabbitcheck") return await rabbitCheck(b, env, team, cors, helpers);

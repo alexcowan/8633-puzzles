@@ -1,9 +1,10 @@
-// Skipping the Rabbit Hole (Session 13): pick one function from a team's repo, have a student read it,
+// Escaping the Rabbit Hole (Session 13): pick one function from a team's repo, have a student read it,
 // then zoom back out. It works from the same repo slice the Auditor read, so teams sign in with their
 // audit team link and enter nothing new. Routes (under /audit/, token required):
 //   rabbitpick   choose a function (the Auditor's model reads the slice); stored, so the page can reload it
 //   rabbitload   the team's latest pick, or a given one, without the answers
 //   rabbitcheck  review a student's reading against the pick (the grader's model), then return the zoom-out
+//   rabbitsignin class code + the student's Darden email (from the roster type-ahead) → a game-only key
 // Nothing a student types is stored: the check is logged to the anonymous grading record like any puzzle.
 
 import { ENGINEERING_IDEAS } from "../../site/audit/rubric.js";
@@ -58,6 +59,9 @@ const PICK_TOOL = {
         expect: { type: "string", description: "What a reader can safely expect it does, from its name and what it's handed" },
         safe_because: { type: "string", description: "Why it's safe to trust it without opening it (or what would make it unsafe)" },
       }, required: ["call", "line", "expect", "safe_because"] },
+      call_site: { type: "object", description: "Where the function is called, if you can see it in the slice (leave out if not)", properties: {
+        path: { type: "string" }, line: { type: "integer", description: "The line with the call" },
+      }, required: ["path", "line"] },
       reading: { type: "object", description: "Your own plain-language reading, which the student sees after they answer", properties: {
         does: { type: "string", description: "One sentence: what it does for the user or the app" },
         given: { type: "string", description: "What goes in: parameters, and any data it reads (state, storage, the page)" },
@@ -82,7 +86,7 @@ const PICK_TOOL = {
 
 function pickSystem() {
   return [
-    "You run a reading game called Skipping the Rabbit Hole for an MBA course, Coding with GPT, at Darden. Student teams of 2–4 vibe-coded an app with AI; most aren't trained engineers. Reading code is mostly knowing what not to read: you read a function, and you trust what it calls by name and by what it's handed, instead of opening everything.",
+    "You run a reading game called Escaping the Rabbit Hole for an MBA course, Coding with GPT, at Darden. Student teams of 2–4 vibe-coded an app with AI; most aren't trained engineers. Reading code is mostly knowing what not to read: you read a function, and you trust what it calls by name and by what it's handed, instead of opening everything.",
     "Pick ONE function from the team's source files for a student to read. A good pick:",
     "- is on the happy path of the app's main user story (the thing it's for), not setup, config, styling or a test;",
     `- is ${MIN_LINES}–${MAX_LINES} lines (ideally 8–30), and someone who isn't an engineer could follow it with care;`,
@@ -91,7 +95,8 @@ function pickSystem() {
     "If nothing fits because the code is one long component or file, pick a contained block (kind 'block') and say so plainly in the note: that's a readability finding, not a failure.",
     "Use the exact path and line numbers shown. start_line is the first line of the function (its signature, or a comment directly above it), end_line its closing line.",
     "Write your reading in plain words for an MBA reader, about what it does for the user and the app, not line by line. In the course, 'model' means the data model (MVC); call language models 'AI'. Stories never prescribe the implementation. The engineering ideas the course teaches: " + ENGINEERING_IDEAS.join(", ") + ".",
-    "Don't invent anything you can't see in the slice: if you can't see what calls it, say so.",
+    "If you can see where the function is called, give that line as call_site, so a student can look at what it's handed.",
+    "Don't invent anything you can't see in the slice: if you can't see what calls it, say so and leave call_site out.",
     "Call the pick_function tool exactly once. Don't answer in text.",
   ].join("\n");
 }
@@ -122,7 +127,10 @@ export async function rabbitPick(b, env, team, cors, { json, fetchWithRetry, ran
     catch { return json({ error: "I couldn't reach the AI. Try again in a minute." }, 502, cors); }
     if (!res.ok) return json({ error: "The AI is unavailable right now (" + res.status + ": " + apiError(await res.text()).slice(0, 160) + "). Try again in a minute." }, 502, cors);
     const p = toolInput(await res.json(), "pick_function");
-    if (!p || !p.reading || !p.zoom) { why = "the reply was missing parts"; continue; }
+    // Some replies put a nested object in as a JSON string; read it either way.
+    if (p) for (const k of ["skip", "reading", "zoom", "call_site"]) p[k] = unstring(p[k]);
+    if (p && p.reading) p.reading.steps = unstring(p.reading.steps);
+    if (!p || !isObj(p.reading) || !isObj(p.zoom) || !p.reading.does || !p.zoom.story) { why = "the reply was missing parts"; continue; }
     const x = extract(slice, p);
     if (x.error) { why = x.error; continue; }
     input = { ...p, start: x.start, end: x.end, code: x.code };
@@ -131,22 +139,41 @@ export async function rabbitPick(b, env, team, cors, { json, fetchWithRetry, ran
 
   // The skip has to be a call that's really in these lines; if it isn't, the page leaves that question out.
   const s = input.skip || {};
-  const hit = input.code.findIndex(l => s.call && l.includes(String(s.call).replace(/\(.*$/, "")));
-  const skip = hit === -1 ? null : { call: String(s.call).replace(/\(.*$/, ""), line: input.start + hit, expect: String(s.expect || ""), safe_because: String(s.safe_because || "") };
+  const callName = String(s.call || "").replace(/\(.*$/, "").trim();
+  const shortName = callName.split(".").pop();
+  const atLine = Number(s.line) - input.start;
+  const hit = !shortName ? -1 : (input.code[atLine] && input.code[atLine].includes(shortName) ? atLine : input.code.findIndex(l => l.includes(shortName)));
+  const skip = hit === -1 ? null : { call: shortName, line: input.start + hit, expect: String(s.expect || ""), safe_because: String(s.safe_because || "") };
   const pick = {
     path: input.path, start: input.start, end: input.end, code: input.code, name: String(input.name || ""),
     kind: input.kind === "block" ? "block" : "function", why_this_one: String(input.why_this_one || ""), note: String(input.note || ""),
     skip, reading: { does: String(input.reading.does || ""), given: String(input.reading.given || ""), then: String(input.reading.then || ""), steps: (Array.isArray(input.reading.steps) ? input.reading.steps : []).slice(0, 8).map(String) },
     zoom: Object.fromEntries(Object.entries(input.zoom).map(([k, v]) => [k, String(v || "")])),
+    call_site: callSite(slice, input.call_site),
   };
   const id = randomToken().slice(0, 12), at = new Date().toISOString();
   await env.DB.prepare("INSERT INTO rabbit_picks (id, team_id, at, pick) VALUES (?, ?, ?, ?)").bind(id, team.id, at, JSON.stringify(pick)).run();
   return json({ pick: forPage(id, at, pick), ...(await picksLeft(env, team)) }, 200, cors);
 }
 
+function unstring(v) { if (typeof v !== "string") return v; try { return JSON.parse(v); } catch { return v; } }
+const isObj = v => v && typeof v === "object" && !Array.isArray(v);
+
+// A few lines around where the function is called, if the AI found it in the slice.
+export function callSite(slice, c) {
+  if (!isObj(c)) return null;
+  const f = slice.files.find(x => x.path === c.path); const n = Math.round(Number(c.line));
+  if (!f || !(n >= 1)) return null;
+  const lines = f.text.split("\n"); const cut = lines.findIndex(l => l.startsWith("… [cut: file continues]"));
+  const last = cut === -1 ? lines.length : cut;
+  if (n > last) return null;
+  const start = Math.max(1, n - 2), end = Math.min(last, n + 2);
+  return { path: c.path, line: n, start, code: lines.slice(start - 1, end) };
+}
+
 // What the page sees before the student answers: the code and the question, not the readings.
 function forPage(id, at, p) {
-  return { id, at, path: p.path, start: p.start, end: p.end, code: p.code, name: p.name, kind: p.kind, note: p.note, skip: p.skip ? { call: p.skip.call, line: p.skip.line } : null };
+  return { id, at, path: p.path, start: p.start, end: p.end, code: p.code, name: p.name, kind: p.kind, note: p.note, skip: p.skip ? { call: p.skip.call, line: p.skip.line } : null, call_site: p.call_site || null };
 }
 async function picksLeft(env, team) {
   const { results } = await env.DB.prepare("SELECT id, at, pick FROM rabbit_picks WHERE team_id = ? ORDER BY at").bind(team.id).all();
@@ -211,4 +238,37 @@ async function logGrade(env, results, error) {
       .bind(new Date().toISOString(), RABBIT_PUZZLE, results ? results.length : null, results ? results.filter(r => r.verdict === "ok").length : null,
         results ? JSON.stringify(results.map(r => ({ label: r.label, verdict: r.verdict }))) : null, error).run();
   } catch {}
+}
+
+// ---------- sign-in: class code, then your name ----------
+// Finds the audit team the student is on. If they were never added to it, falls back on their class team
+// (the Team column of the roster): the audit team that has the most of their classmates on it.
+export async function rabbitSignin(b, env, cors, { json, randomToken, sha256, classCodeOk, normEmail }) {
+  if (!classCodeOk(b, env)) return json({ error: "Wrong class code." }, 401, cors);
+  const email = normEmail(b.email);
+  const me = await env.DB.prepare("SELECT email, team FROM roster WHERE email = ?").bind(email).first();
+  if (!me) return json({ error: "I can't find you on the class roster." }, 404, cors);
+  const { results: teams } = await env.DB.prepare("SELECT id, name, members FROM audit_teams ORDER BY name").all();
+  let mine = teams.filter(t => JSON.parse(t.members).some(m => m.email === email));
+  if (!mine.length && me.team) {
+    const { results: mates } = await env.DB.prepare("SELECT email FROM roster WHERE team = ? AND email != ?").bind(me.team, email).all();
+    const set = new Set(mates.map(m => m.email));
+    let best = null, n = 0;
+    for (const t of teams) { const k = JSON.parse(t.members).filter(m => set.has(m.email)).length; if (k > n) { best = t; n = k; } }
+    if (best) mine = [best];
+  }
+  if (!mine.length) return json({ error: "I can't find your team. Your team's audit has to have your name on it: ask a teammate to add you on the audit page (Your team → members)." }, 404, cors);
+  // Instructors can be on several teams: they choose.
+  if (mine.length > 1 && !b.team_id) return json({ choose: mine.map(t => ({ id: t.id, name: t.name })) }, 200, cors);
+  const team = b.team_id ? mine.find(t => t.id === b.team_id) : mine[0];
+  if (!team) return json({ error: "That isn't one of your teams." }, 400, cors);
+  const token = randomToken();
+  await env.DB.prepare("INSERT INTO rabbit_sessions (token_hash, team_id, email, at) VALUES (?, ?, ?, ?)").bind(await sha256(token), team.id, email, new Date().toISOString()).run();
+  return json({ session: token, team: { name: team.name } }, 200, cors);
+}
+
+export async function rabbitTeam(env, token, sha256) {
+  if (!token || typeof token !== "string" || token.length > 100) return null;
+  const s = await env.DB.prepare("SELECT team_id FROM rabbit_sessions WHERE token_hash = ?").bind(await sha256(token)).first();
+  return s ? env.DB.prepare("SELECT * FROM audit_teams WHERE id = ?").bind(s.team_id).first() : null;
 }

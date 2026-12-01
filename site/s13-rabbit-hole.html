@@ -1,5 +1,6 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><script>/* Instructor reset: add ?reset to any puzzle URL to clear saved work on every puzzle (keeps the class code). */(function(){try{if(!/[?&]reset\b/.test(location.search))return;Object.keys(localStorage).forEach(function(k){if(k!=="cwg-code"&&(/^cwg-s\d/.test(k)||/^cwg-quiz/.test(k)||/^(ptr|pick|stf)-draft$/.test(k)||k==="gh-setup"))localStorage.removeItem(k);});location.replace(location.pathname);}catch(e){}})();</script><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Skipping the Rabbit Hole</title>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><script>/* Instructor reset: add ?reset to any puzzle URL to clear saved work on every puzzle (keeps the class code).
+   This page starts colder: it also forgets the class code and the team's audit link, so ?reset shows exactly what a new student sees. */(function(){try{if(!/[?&]reset\b/.test(location.search))return;localStorage.removeItem("cwg-code");localStorage.removeItem("cwg-audit-token");Object.keys(localStorage).forEach(function(k){if(k!=="cwg-code"&&(/^cwg-s\d/.test(k)||/^cwg-quiz/.test(k)||/^(ptr|pick|stf)-draft$/.test(k)||k==="gh-setup"))localStorage.removeItem(k);});location.replace(location.pathname);}catch(e){}})();</script><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Escaping the Rabbit Hole</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Abel&family=Bree+Serif&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="ws.css">
 <style>
@@ -21,6 +22,14 @@
 .ws dl.zoom dt{font-family:var(--serif);color:var(--head)}
 .ws dl.zoom dd{margin:0}
 @media (max-width:620px){.ws dl.zoom{grid-template-columns:1fr}.ws dl.zoom dd{margin-bottom:8px}}
+.ws .ta{position:relative;flex:1 1 280px}
+.ws .ta input{width:100%;box-sizing:border-box}
+.ws .ta ul{position:absolute;z-index:5;left:0;right:0;top:100%;margin:2px 0 0;padding:0;list-style:none;background:var(--panel);border:1px solid var(--line);border-radius:4px;max-height:240px;overflow:auto}
+.ws .ta li{padding:6px 10px;cursor:pointer;margin:0} .ws .ta li:hover,.ws .ta li.on{background:var(--mark)}
+.ws .ta li small{color:var(--muted);font-family:var(--mono);font-size:12px;margin-left:6px}
+.ws [hidden]{display:none!important}
+.ws .go{font-family:var(--serif);font-size:19px;color:var(--head);border-left:4px solid var(--accent);padding:6px 12px;margin:4px 0 12px;background:var(--bg)}
+.ws .go a{color:var(--accent);text-underline-offset:3px;text-decoration:none;margin-left:6px}
 .ws .st{font-size:15px}
 .ws .st.err{color:var(--bad)}
 .ws .st.ok{color:var(--ok)}
@@ -31,7 +40,7 @@
 
   <header class="ws">
     <div class="eyebrow">Coding with GPT · Session 13 · In class</div>
-    <h1>Skipping the rabbit hole</h1>
+    <h1>Escaping the rabbit hole</h1>
     <p>Reading code is mostly knowing what not to read. I'll pick one function from your team's repo, one that matters to your app and that you can follow with a little care. You'll say what it does, what goes in, what comes out, and how it gets there. Then I'll show you my reading and zoom back out to where it sits in your app.</p>
     <p class="muted">I read the same copy of your repo the Auditor read, so there's nothing to set up. If you've pushed big changes since your last audit, re-check your repo on the audit page first.</p>
   </header>
@@ -43,8 +52,10 @@
       <button type="button" class="ghost" id="team-change">Not your team?</button>
     </div>
     <div id="team-ask" hidden>
-      <p>Paste your team's audit link (on the audit page, under "Your team's private link").</p>
-      <div class="row"><input type="text" id="team-link" placeholder="https://…/audit.html#t=…" autocomplete="off" style="flex:1 1 360px"><button type="button" id="team-go">Use this link</button></div>
+      <p>Enter the class code (it's on the Canvas page), then find your name. I'll find your team from there.</p>
+      <div class="row" id="code-row"><input type="text" id="code" placeholder="Class code" autocomplete="off" style="max-width:180px;font-family:var(--mono)"><button type="button" id="code-go">Go</button></div>
+      <div class="row" id="name-row" hidden style="margin-top:10px"><div class="ta"><input type="text" id="name-q" placeholder="Start typing your name" autocomplete="off"><ul id="name-list" hidden></ul></div></div>
+      <div class="row" id="choose-row" hidden style="margin-top:10px"></div>
     </div>
     <p class="st" id="team-st"></p>
   </section>
@@ -53,6 +64,7 @@
     <h2>The function</h2>
     <div id="pick-none"><p>I'll read your repo and choose one. It takes about a minute.</p></div>
     <div id="pick-shown" hidden>
+      <p class="go">Skim the function and proceed to the questions below. <a href="#readpanel" aria-label="Go to the questions">↓</a></p>
       <p class="where" id="pick-where"></p>
       <p class="muted" id="pick-note" hidden></p>
       <pre class="src" id="pick-code" aria-label="The function to read"></pre>
@@ -68,7 +80,10 @@
     <h2>Read it</h2>
     <p class="muted">Plain words are better than code words. Saved in this browser as you type.</p>
     <div class="q"><label for="a-does">1. What does it do? One sentence, about what it does for your user or your app, not line by line.</label><textarea id="a-does"></textarea></div>
-    <div class="q"><label for="a-given">2. Given: what goes in? Its inputs, and anything it reads along the way (the page, saved data, the app's state).</label><textarea id="a-given"></textarea></div>
+    <div class="q"><label for="a-given">2. Given: what goes in? Its inputs, and anything it reads along the way (the page, saved data, the app's state).</label>
+      <div id="cs" hidden><button type="button" class="ghost" id="cs-go">Show me where it's called</button>
+        <div id="cs-shown" hidden><p class="where" id="cs-where" style="margin-top:8px"></p><pre class="src" id="cs-code" aria-label="Where the function is called"></pre></div></div>
+      <textarea id="a-given"></textarea></div>
     <div class="q"><label for="a-then">3. Then: what comes out, or what changes? What it returns, what the user sees, what gets saved or sent.</label><textarea id="a-then"></textarea></div>
     <div class="q"><label for="a-steps">4. The steps. How does it get from the Given to the Then? Three to six steps, in order, in plain words.</label><textarea id="a-steps" style="min-height:110px"></textarea></div>
     <div class="q" id="q-skip"><label for="a-skip">5. The skip. Line <span id="skip-line"></span> calls <code id="skip-call"></code>. Don't open it. From its name and what it's handed, what do you expect it does?</label><textarea id="a-skip"></textarea></div>
@@ -126,17 +141,20 @@ async function call(action, body) {
 }
 
 /* ---------- team ---------- */
-function tokenFrom(s) { const m = /#t=([\w-]{20,})/.exec(s || "") || /^([\w-]{20,})$/.exec(String(s || "").trim()); return m ? m[1] : null; }
+// A team's audit link opens the game too (and the audit page leaves it in this browser), but most students
+// sign in here: class code first, then their name from the roster. That gives a key that opens only this game.
+function tokenFrom(s) { const m = /#t=([\w-]{20,})/.exec(s || ""); return m ? m[1] : null; }
 function askForTeam(msg) {
   token = null; $("team-known").hidden = true; $("team-ask").hidden = false;
   ["pickpanel", "readpanel", "rubric", "checkpanel", "zoompanel"].forEach(id => $(id).hidden = true);
+  $("name-row").hidden = true; $("choose-row").hidden = true; $("code-row").hidden = false; $("code").readOnly = false;
+  try { $("code").value = localStorage.getItem("cwg-code") || ""; } catch (e) {}
   say("team-st", msg || "", msg ? "err" : "");
 }
 async function useTeam(t, pickId) {
   token = t; say("team-st", "Finding your team…");
   try {
     const d = await call("rabbitload", { id: pickId || null });
-    try { localStorage.setItem("cwg-audit-token", t); } catch (e) {}
     $("team-name").textContent = d.team.name;
     $("team-repo").textContent = d.team.repo_url ? "· " + d.team.repo_url.replace(/^https:\/\/github\.com\//, "") : "";
     $("team-known").hidden = false; $("team-ask").hidden = true; say("team-st", "");
@@ -145,12 +163,53 @@ async function useTeam(t, pickId) {
     if (d.pick) showPick(d.pick);
     drawPicks(d);
   } catch (e) {
-    if (e.status === 401) askForTeam("That link isn't valid any more. Ask a teammate for the current one.");
+    if (e.status === 401) { store({ session: null }); askForTeam("I couldn't open your team. Sign in again."); }
     else say("team-st", e.message, "err");
   }
 }
-$("team-go").onclick = () => { const t = tokenFrom($("team-link").value); if (!t) return say("team-st", "That doesn't look like your team's audit link.", "err"); useTeam(t); };
-$("team-change").onclick = () => { try { localStorage.removeItem("cwg-audit-token"); } catch (e) {} store({ pick: null }); askForTeam(); $("team-link").focus(); };
+let code = "";
+$("code-go").onclick = async () => {
+  code = $("code").value.trim(); if (!code) return $("code").focus();
+  say("team-st", "Checking…");
+  try {
+    await call("roster", { code, q: "" });
+    try { localStorage.setItem("cwg-code", code); } catch (e) {}
+    $("code").readOnly = true; $("code-row").hidden = true; $("name-row").hidden = false; say("team-st", ""); $("name-q").focus();
+  } catch (e) { say("team-st", e.status === 401 ? "That isn't the class code. It's on the Canvas page." : e.message, "err"); }
+};
+$("code").addEventListener("keydown", e => { if (e.key === "Enter") $("code-go").click(); });
+(function nameSearch() {
+  const input = $("name-q"), ul = $("name-list"); let t = 0, people = [], on = -1;
+  const draw = () => { ul.hidden = !people.length; ul.innerHTML = ""; people.forEach((p, i) => { const li = document.createElement("li"); li.dataset.i = i; if (i === on) li.className = "on"; li.textContent = p.name; const sm = document.createElement("small"); sm.textContent = p.email; li.append(sm); ul.append(li); }); };
+  input.addEventListener("input", () => {
+    clearTimeout(t); const q = input.value.trim();
+    if (q.length < 2) { people = []; return draw(); }
+    t = setTimeout(async () => { try { people = (await call("roster", { code, q })).people; on = -1; draw(); } catch (e) { people = []; draw(); say("team-st", e.message, "err"); } }, 220);
+  });
+  input.addEventListener("keydown", e => {
+    if (ul.hidden) return;
+    if (e.key === "ArrowDown") { on = Math.min(on + 1, people.length - 1); draw(); e.preventDefault(); }
+    else if (e.key === "ArrowUp") { on = Math.max(on - 1, 0); draw(); e.preventDefault(); }
+    else if (e.key === "Enter" && on >= 0) { choose(people[on]); e.preventDefault(); }
+    else if (e.key === "Escape") { people = []; draw(); }
+  });
+  ul.addEventListener("mousedown", e => { const li = e.target.closest("li"); if (li) { choose(people[+li.dataset.i]); e.preventDefault(); } });
+  input.addEventListener("blur", () => setTimeout(() => { people = []; draw(); }, 150));
+  function choose(p) { input.value = p.name; people = []; draw(); signIn(p.email); }
+})();
+async function signIn(email, teamId) {
+  say("team-st", "Finding your team…");
+  try {
+    const d = await call("rabbitsignin", { code, email, team_id: teamId || null });
+    if (d.choose) {
+      const row = $("choose-row"); row.innerHTML = ""; row.hidden = false; say("team-st", "You're on more than one team. Which one?");
+      d.choose.forEach(t => { const b = document.createElement("button"); b.type = "button"; b.className = "ghost"; b.textContent = t.name; b.onclick = () => signIn(email, t.id); row.append(b); });
+      return;
+    }
+    store({ session: d.session, pick: null }); useTeam(d.session);
+  } catch (e) { say("team-st", e.message, "err"); }
+}
+$("team-change").onclick = () => { store({ session: null, pick: null, skipAudit: true }); askForTeam(); $("code").focus(); };
 
 /* ---------- the pick ---------- */
 function drawPicks(d) {
@@ -181,6 +240,12 @@ function showPick(p) {
   const pre = $("pick-code"); pre.innerHTML = "";
   p.code.forEach((l, i) => { const s = document.createElement("span"); s.dataset.n = p.start + i; s.textContent = l; if (p.skip && p.start + i === p.skip.line) s.className = "skip"; pre.append(s); });
   $("q-skip").hidden = !p.skip;
+  $("cs").hidden = !p.call_site; $("cs-shown").hidden = true; $("cs-go").hidden = false;
+  if (p.call_site) {
+    $("cs-where").textContent = `${p.call_site.path} · line ${p.call_site.line}`;
+    const pc = $("cs-code"); pc.innerHTML = "";
+    p.call_site.code.forEach((l, i) => { const sp = document.createElement("span"); sp.dataset.n = p.call_site.start + i; sp.textContent = l; if (p.call_site.start + i === p.call_site.line) sp.className = "skip"; pc.append(sp); });
+  }
   if (p.skip) { $("skip-line").textContent = p.skip.line; $("skip-call").textContent = p.skip.call + "()"; }
   const saved = (load().answers || {})[p.id] || {};
   FIELDS.forEach(f => $(f).value = saved[f] || "");
@@ -188,6 +253,7 @@ function showPick(p) {
   $("zoompanel").hidden = true; $("feedback").innerHTML = ""; say("check-st", "");
   $("pick-go").textContent = "Pick a different one";
 }
+$("cs-go").onclick = () => { $("cs-shown").hidden = false; $("cs-go").hidden = true; };
 $("pick-go").onclick = async () => {
   $("pick-go").disabled = true; say("pick-st", "Reading your repo and choosing a function. This takes about a minute…");
   try { const d = await call("rabbitpick", {}); showPick(d.pick); drawPicks(d); say("pick-st", ""); $("pick-shown").scrollIntoView({ behavior: "smooth", block: "start" }); }
@@ -216,7 +282,7 @@ $("check").onclick = async () => {
       el.innerHTML = `<div class="fbhead"><b class="${x.verdict === "ok" ? "ok" : "thin"}">${x.verdict === "ok" ? "OK" : "THIN"}</b><span class="fblabel"></span></div><div></div><div class="mine"></div>`;
       el.querySelector(".fblabel").textContent = x.label; el.children[1].textContent = x.note || "";
       const m = el.querySelector(".mine");
-      if (x.label === "The steps") { m.textContent = "My read: "; const ol = document.createElement("ol"); d.reading.steps.forEach(s => { const li = document.createElement("li"); li.textContent = s; ol.append(li); }); m.append(ol); }
+      if (x.label === "The steps" && (d.reading.steps || []).length) { m.textContent = "My read: "; const ol = document.createElement("ol"); d.reading.steps.forEach(s => { const li = document.createElement("li"); li.textContent = s; ol.append(li); }); m.append(ol); }
       else if (mine[x.label]) m.textContent = "My read: " + mine[x.label];
       else m.remove();
       fb.append(el);
@@ -228,25 +294,28 @@ $("check").onclick = async () => {
 };
 const MVC = { model: "The model: it's about the data and the rules for it.", view: "The view: it's about what the user sees.", controller: "A controller: it connects what the user does to the data and back.", mixed: "Mixed: it does more than one MVC job." };
 function drawZoom(d) {
-  const z = d.zoom;
+  const z = d.zoom || {};
   $("z-why").textContent = d.why_this_one || "";
-  $("z-story").textContent = z.story;
-  $("z-mvc").textContent = (MVC[z.mvc] || "") + " " + z.mvc_note;
-  $("z-called").textContent = z.called_by;
-  $("z-deps").textContent = z.depends_on;
+  const set = (id, text) => { const dd = $(id); dd.textContent = text || ""; dd.hidden = !text; dd.previousElementSibling.hidden = !text; };
+  set("z-story", z.story);
+  set("z-mvc", z.mvc_note ? ((MVC[z.mvc] || "") + " " + z.mvc_note).trim() : (MVC[z.mvc] || ""));
+  set("z-called", z.called_by);
+  set("z-deps", z.depends_on);
   $("z-idea-name").textContent = z.idea ? z.idea.charAt(0).toUpperCase() + z.idea.slice(1) : "An engineering idea";
-  $("z-idea").textContent = z.idea_note;
-  $("z-skip").textContent = d.skip ? `${d.skip.call}(): ${d.skip.expect} ${d.skip.safe_because}` : "Nothing in these lines was worth skipping on purpose.";
-  $("z-down").textContent = z.one_level_down;
+  set("z-idea", z.idea_note);
+  set("z-skip", d.skip ? `${d.skip.call}(): ${d.skip.expect} ${d.skip.safe_because}`.trim() : "");
+  set("z-down", z.one_level_down);
   $("zoompanel").hidden = false;
 }
-
 /* ---------- start ---------- */
 (function start() {
+  const st0 = load();
   const fromHash = tokenFrom(location.hash);
-  if (fromHash) history.replaceState(null, "", location.pathname);
-  let t = fromHash; try { t = t || localStorage.getItem("cwg-audit-token"); } catch (e) {}
-  if (t) useTeam(t, load().pick); else askForTeam();
+  if (fromHash) { history.replaceState(null, "", location.pathname); try { localStorage.setItem("cwg-audit-token", fromHash); } catch (e) {} store({ session: null, skipAudit: false }); return useTeam(fromHash, st0.pick); }
+  const st = load();
+  if (st.session) return useTeam(st.session, st.pick);
+  let t = null; if (!st.skipAudit) try { t = localStorage.getItem("cwg-audit-token"); } catch (e) {}
+  if (t) useTeam(t, st.pick); else askForTeam();
 })();
 </script>
 <div class="site-version" style="position:fixed;right:6px;bottom:4px;font:10px/1 system-ui,sans-serif;color:#999;opacity:.7;pointer-events:none">__SITE_VERSION__</div>
