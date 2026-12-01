@@ -49,7 +49,7 @@
   <header class="ws">
     <div class="eyebrow">Instructor</div>
     <h1>Vibe Code Audit results</h1>
-    <p class="muted">Every team's latest Auditor report, with their links. Every team's full report is below the list; click a team to jump to it. Each report has buttons for its earlier runs. Runs before the start of Class 11 are check-ins; later ones are finals.</p>
+    <p class="muted">Every team's latest Auditor report, with their links. <b>audit</b> opens a team's audit page as they see it (their own link keeps working). Every team's full report is below the list; click a team to jump to it. Each report has buttons for its earlier runs. Runs before the start of Class 11 are check-ins; later ones are finals.</p>
   </header>
   <section class="ws panel">
     <div class="row">
@@ -100,10 +100,11 @@ async function load() {
   const cell = (r, i) => {
     const t = r.t, c = t && t.latest && t.latest.result.counts;
     const links = t ? [t.doc_url && `<a href="${esc(t.doc_url)}" target="_blank" rel="noopener">charter</a>`, t.repo_url && `<a href="${esc(t.repo_url)}" target="_blank" rel="noopener">repo</a>`, t.deployed_url && `<a href="${esc(t.deployed_url)}" target="_blank" rel="noopener">app</a>`].filter(Boolean).join("") : "";
+    const open = t && t.open ? `<a href="audit.html#t=${esc(t.open)}" target="_blank" rel="noopener" title="Opens this team's audit page as they see it, with your instructor link (their own link keeps working)">audit</a>` : "";
     const ti = t ? teams.indexOf(t) : -1;
     return `<tr class="${t && t.latest ? "pick" : ""}" data-i="${ti}"><td><b>${esc(r.label)}</b>${t && t.name !== r.label ? `<br><span class="muted">audit team: ${esc(t.name)}</span>` : ""}${r.extra ? `<br><span class="muted">${esc(r.extra)}</span>` : ""}</td>
       <td>${r.members.map(m => esc(m.name || m.email)).join("<br>")}</td>
-      <td class="links">${t ? (links || "<span class='muted'>none yet</span>") : ""}</td>
+      <td class="links">${t ? open + (links || "<span class='muted'>none yet</span>") : ""}</td>
       <td class="n">${t ? t.runs + (t.errors ? ` <span class="err">(${t.errors} failed)</span>` : "") : ""}</td>
       <td class="n">${t && t.latest ? `${t.latest.stage === "final" ? "Final" : "Check-in"}<br>${when(t.latest.at)}` : t ? "<span class='muted'>no report</span>" : "<span class='missing'>hasn't started</span>"}</td>
       <td class="n">${c ? `<span class="good">${c.good}</span> / <span class="work">${c.work}</span> / <span class="missing">${c.missing}</span>` : ""}</td></tr>`;

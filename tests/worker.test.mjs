@@ -231,6 +231,12 @@ test("audit: team setup from the roster, private link, materials, two rounds, in
   const pals = res.teams.find(t => t.name === "Parts Pals"); assert.ok(res.teams.every(t => t.members.some(m => m.email !== "ccc3z@darden.virginia.edu"))); assert.equal(pals.latest.round, 1); assert.equal(pals.asks.length, 1);
   assert.ok(pals.pct > 0 && pals.pct <= 100);
   assert.ok(pals.reports.length >= 2 && pals.reports.every(r => r.result));
+  // Instructor link: opens the team without touching the team's own link, and can't relink.
+  assert.match(pals.open, /^i-.+-[0-9a-f]{32}$/);
+  assert.equal((await post("/audit/load", { token: pals.open })).status, 200);
+  assert.equal((await post("/audit/relink", { token: pals.open })).status, 403);
+  assert.equal((await post("/audit/load", { token: t2 })).status, 200);
+  assert.equal((await post("/audit/load", { token: pals.open.slice(0, -1) + (pals.open.endsWith("0") ? "1" : "0") })).status, 401);
   // Class team list: only with the instructor code; every class team shows, matched to its audit team.
   assert.equal((await post("/audit/classteams", { code: "class123", teams: { "aaa1x@darden.virginia.edu": "Pals" } })).status, 401);
   const set = await (await post("/audit/classteams", { code: "prof456", teams: { "AAA1X@darden.virginia.edu": "Pals", "nobody@darden.virginia.edu": "Ghosts" } })).json();
