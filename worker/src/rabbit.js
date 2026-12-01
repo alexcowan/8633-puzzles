@@ -121,20 +121,15 @@ export async function rabbitPick(b, env, team, cors, { json, fetchWithRetry, ran
   ].filter(Boolean).join("\n\n");
 
   let input = null, why = "";
-  for (let attempt = 0; attempt < 2 && !input; attempt++) {
+  for (let attempt = 0; attempt < 3 && !input; attempt++) {
     const user = attempt === 0 ? content : content + `\n\nYour last pick didn't work: ${why}. Pick again, using exact paths and line numbers from the numbered files.`;
     let res;
     try { res = await fetchWithRetry(env.ANTHROPIC_URL || ANTHROPIC_URL, { method: "POST", headers: aiHeaders(env), body: JSON.stringify(aiBody("auditor", { maxTokens: 6000, system: pickSystem(), tool: PICK_TOOL, user })) }); }
     catch { return json({ error: "I couldn't reach the AI. Try again in a minute." }, 502, cors); }
     if (!res.ok) return json({ error: "The AI is unavailable right now (" + res.status + ": " + apiError(await res.text()).slice(0, 160) + "). Try again in a minute." }, 502, cors);
-    const p = toolInput(await res.json(), "pick_function");
-    // Some replies put a nested object in as a JSON string; read it either way.
-    if (p) for (const k of ["skip", "reading", "zoom", "call_site"]) p[k] = unstring(p[k]);
-    if (p && isObj(p.reading)) {
-      const st = unstring(p.reading.steps);
-      p.reading.steps = Array.isArray(st) ? st : typeof st === "string" ? st.split(/\n+/).map(x => x.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim()).filter(Boolean) : [];
-    }
-    if (!p || !isObj(p.reading) || !isObj(p.zoom) || !p.reading.does || !p.zoom.story) { why = "the reply was missing parts"; continue; }
+    const raw = toolInput(await res.json(), "pick_function");
+    const p = normalizePick(raw);
+    if (!p) { why = "the reply was missing parts (" + missingParts(raw) + ")"; continue; }
     const x = extract(slice, p);
     if (x.error) { why = x.error; continue; }
     input = { ...p, start: x.start, end: x.end, code: x.code };
@@ -173,6 +168,40 @@ export function unstring(v) {
   return v;
 }
 const isObj = v => v && typeof v === "object" && !Array.isArray(v);
+
+// The AI's reply, made whole. Nested parts can arrive as JSON strings or leaked tool-call markup (unstring),
+// and sometimes the AI closes a nested object early, leaving its remaining fields at the top level: collect
+// them back. Returns null if the reading or zoom-out is still incomplete, so the caller can ask again.
+const NESTED = {
+  reading: ["does", "given", "then", "steps"],
+  zoom: ["story", "mvc", "mvc_note", "called_by", "depends_on", "idea", "idea_note", "one_level_down"],
+  skip: ["call", "line", "expect", "safe_because"],
+  call_site: ["path", "line"],
+};
+export function normalizePick(raw) {
+  if (!isObj(raw)) return null;
+  const p = { ...raw };
+  for (const k of Object.keys(NESTED)) p[k] = unstring(p[k]);
+  for (const [k, fields] of Object.entries(NESTED)) {
+    if (k === "call_site" || (k === "skip" && !isObj(p.skip) && p.call == null)) continue;
+    if (!isObj(p[k])) p[k] = {};
+    for (const f of fields) {
+      const v = p[k][f];
+      if ((v == null || v === "") && p[f] != null && p[f] !== "") p[k][f] = unstring(p[f]);
+      else if (typeof v === "string") p[k][f] = unstring(v);
+    }
+  }
+  const st = p.reading.steps;
+  p.reading.steps = Array.isArray(st) ? st.map(String) : typeof st === "string" ? st.split(/\n+/).map(x => x.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim()).filter(Boolean) : [];
+  return missingParts(p) ? null : p;
+}
+function missingParts(p) {
+  if (!isObj(p)) return "no reply";
+  const r = isObj(p.reading) ? p.reading : {}, z = isObj(p.zoom) ? p.zoom : {};
+  const miss = [...["does", "given", "then"].filter(f => !r[f]), ...(Array.isArray(r.steps) && r.steps.length >= 2 ? [] : ["steps"]),
+    ...["story", "mvc", "called_by", "depends_on", "idea", "idea_note", "one_level_down"].filter(f => !z[f])];
+  return miss.join(", ");
+}
 
 // The lines around where the function is called (the page shows them in a scroll box, centered on the call), if the AI found it in the slice.
 export function callSite(slice, c) {
