@@ -16,3 +16,12 @@ test("audit: reads the Submission rows of the Rubric, skipping placeholders", ()
   assert.deepEqual(submission(csv), { notes: "https://docs.google.com/document/d/abcdefghijklmnopqrstuvwxyz123/edit", deployed: "https://parts.example.com" });
   assert.equal(submission(csv.replace("[GitHub link]", "https://github.com/team/app")).repo, "https://github.com/team/app");
 });
+
+import { extract } from "../worker/src/rabbit.js";
+test("rabbit extract: exact lines, within what the slice holds, a sensible length", () => {
+  const slice = { files: [{ path: "a.js", text: ["l1", "l2", "l3", "l4", "l5", "l6", "… [cut: file continues]"].join("\n") }] };
+  assert.deepEqual(extract(slice, { path: "a.js", start_line: 2, end_line: 5 }).code, ["l2", "l3", "l4", "l5"]);
+  assert.match(extract(slice, { path: "a.js", start_line: 2, end_line: 7 }).error, /aren't all in/);
+  assert.match(extract(slice, { path: "a.js", start_line: 1, end_line: 2 }).error, /pick something/);
+  assert.match(extract(slice, { path: "b.js", start_line: 1, end_line: 4 }).error, /isn't one of the files/);
+});

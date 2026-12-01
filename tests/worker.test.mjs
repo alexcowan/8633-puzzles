@@ -239,3 +239,36 @@ test("audit: team setup from the roster, private link, materials, two rounds, in
   assert.deepEqual(res2.class_teams.map(c => [c.name, c.audit_team]), [["Pals", "Parts Pals"]]);
   assert.ok(res2.unassigned.some(m => m.email === "bbb2y@darden.virginia.edu"));
 });
+
+// ---------- Skipping the Rabbit Hole (reads the repo slice the audit already has) ----------
+test("rabbit: pick from the team's repo (with one retry), reload it, check a reading, then zoom out", async () => {
+  wr("d1", "execute", "cwg", "--local", "--command", "INSERT INTO roster (email, first, last) VALUES ('ddd4w@darden.virginia.edu','Grace','Hopper')");
+  const { token } = await (await post("/audit/team", { code: "class123", me: "ddd4w@darden.virginia.edu", name: "Rabbits" })).json();
+  // No repo yet: say so.
+  assert.equal((await post("/audit/rabbitpick", { token })).status, 400);
+  assert.equal((await (await post("/audit/rabbitload", { token })).json()).team.has_repo, false);
+  assert.equal((await post("/audit/rabbitpick", { token: "bad" })).status, 401);
+  const search = ["function searchParts(typed, catalog) {", "  const q = typed.trim().toUpperCase();", "  const out = [];", "  for (const p of catalog) if (matches(p, q)) out.push(p);", "  // newest first", "  out.sort((a, b) => b.added - a.added);", "  return out;", "  // done", "}", "", "function other() {}"].join("\n");
+  await post("/audit/zip", { token, files: [{ path: "README.md", text: "# Parts" }, { path: "search.js", text: search }] });
+  const r = await (await post("/audit/rabbitpick", { token })).json();
+  assert.equal(r.pick.path, "search.js"); assert.equal(r.pick.start, 1); assert.equal(r.pick.end, 9);
+  assert.equal(r.pick.code[0], "function searchParts(typed, catalog) {"); assert.equal(r.pick.code.length, 9);
+  assert.deepEqual(r.pick.skip, { call: "matches", line: 4 });
+  assert.equal(r.pick.reading, undefined, "the page doesn't get the answers before the check");
+  assert.equal(r.picks.length, 1); assert.equal(r.left, 15);
+  assert.match(JSON.stringify(fake.state.last.messages), /4\| {3}for \(const p of catalog\)/, "the AI sees numbered lines");
+  // Reload by id.
+  const l = await (await post("/audit/rabbitload", { token, id: r.pick.id })).json();
+  assert.equal(l.pick.id, r.pick.id); assert.equal(l.team.has_repo, true);
+  // Check: five verdicts, then the readings and the zoom-out.
+  assert.equal((await post("/audit/rabbitcheck", { token, id: r.pick.id, answers: {} })).status, 400);
+  const c = await (await post("/audit/rabbitcheck", { token, id: r.pick.id, answers: { "What it does": "finds parts", "Given": "typed text", "Then": "a list", "The steps": "a, b, c", "The skip": "checks a match" } })).json();
+  assert.deepEqual(c.results.map(x => x.label), ["What it does", "Given", "Then", "The steps", "The skip"]);
+  assert.equal(fake.state.last.model, "claude-haiku-5-5");
+  assert.equal(c.zoom.mvc, "controller"); assert.equal(c.reading.steps.length, 3); assert.match(c.skip.expect, /matches/);
+  const g = JSON.parse(wr("d1", "execute", "cwg", "--local", "--json", "--command", "SELECT puzzle, items FROM grades WHERE puzzle = 's13-rabbit-hole'"))[0].results;
+  assert.deepEqual(g, [{ puzzle: "s13-rabbit-hole", items: 5 }]);
+  // Another team can't open this pick.
+  const other = await (await post("/audit/team", { code: "class123", me: "ccc3z@darden.virginia.edu", name: "Test R" })).json();
+  assert.equal((await post("/audit/rabbitcheck", { token: other.token, id: r.pick.id, answers: { "Given": "x" } })).status, 404);
+});

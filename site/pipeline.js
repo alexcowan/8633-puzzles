@@ -24,6 +24,7 @@
     "s7-three-tests":      {title:"Which test catches it?",        s:7, stages:["delivery"],    steps:["debug"]},
     "s8-bug-hunt":         {title:"Never available today",         s:8, stages:["development","delivery"], steps:["debug"]},
     "s8-cancelled":        {title:"Available, then cancelled",     s:8, stages:["development","delivery"], steps:["debug"]},
+    "s13-rabbit-hole":     {title:"Skipping the rabbit hole",      s:13, stages:["development"], steps:["plan"]},
   };
 
   const css=`
