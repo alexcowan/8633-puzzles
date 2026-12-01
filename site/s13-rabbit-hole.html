@@ -54,10 +54,10 @@
     <h2>Your team</h2>
     <div id="team-known" hidden>
       <p><b id="team-name"></b> <span class="muted" id="team-repo"></span></p>
-      <button type="button" class="ghost" id="team-change">Not your team?</button>
+      <button type="button" class="ghost" id="team-change">Not you, or not your team?</button>
     </div>
     <div id="team-ask" hidden>
-      <p>Enter the class code (it's on the Canvas page), then find your name. I'll find your team from there.</p>
+      <p>Enter the class code (it's on the Canvas page), then find your name. I'll find your team from there, and your work here counts toward your participation.</p>
       <div class="row" id="code-row"><input type="text" id="code" placeholder="Class code" autocomplete="off" style="max-width:180px;font-family:var(--mono)"><button type="button" id="code-go">Go</button></div>
       <div class="row" id="name-row" hidden style="margin-top:10px"><div class="ta"><input type="text" id="name-q" placeholder="Start typing your name" autocomplete="off"><ul id="name-list" hidden></ul></div></div>
       <div class="row" id="choose-row" hidden style="margin-top:10px"></div>
@@ -161,7 +161,7 @@ async function useTeam(t, pickId) {
   token = t; say("team-st", "Finding your team…");
   try {
     const d = await call("rabbitload", { id: pickId || null });
-    $("team-name").textContent = d.team.name;
+    $("team-name").textContent = (load().name ? load().name + " · " : "") + d.team.name;
     $("team-repo").textContent = d.team.repo_url ? "· " + d.team.repo_url.replace(/^https:\/\/github\.com\//, "") : "";
     $("team-known").hidden = false; $("team-ask").hidden = true; say("team-st", "");
     $("pickpanel").hidden = false;
@@ -212,10 +212,10 @@ async function signIn(email, teamId) {
       d.choose.forEach(t => { const b = document.createElement("button"); b.type = "button"; b.className = "ghost"; b.textContent = t.name; b.onclick = () => signIn(email, t.id); row.append(b); });
       return;
     }
-    store({ session: d.session, pick: null }); useTeam(d.session);
+    store({ session: d.session, pick: null, name: $("name-q").value }); useTeam(d.session);
   } catch (e) { say("team-st", e.message, "err"); }
 }
-$("team-change").onclick = () => { store({ session: null, pick: null, skipAudit: true }); askForTeam(); $("code").focus(); };
+$("team-change").onclick = () => { store({ session: null, pick: null, name: null }); askForTeam(); $("code").focus(); };
 
 /* ---------- the pick ---------- */
 function drawPicks(d) {
@@ -320,14 +320,12 @@ function drawZoom(d) {
   $("zoompanel").hidden = false;
 }
 /* ---------- start ---------- */
+// Students sign in by name, so each check counts toward that student's participation.
+// (An old audit-team link in the address bar is just dropped.)
 (function start() {
-  const st0 = load();
-  const fromHash = tokenFrom(location.hash);
-  if (fromHash) { history.replaceState(null, "", location.pathname); try { localStorage.setItem("cwg-audit-token", fromHash); } catch (e) {} store({ session: null, skipAudit: false }); return useTeam(fromHash, st0.pick); }
+  if (location.hash) history.replaceState(null, "", location.pathname);
   const st = load();
-  if (st.session) return useTeam(st.session, st.pick);
-  let t = null; if (!st.skipAudit) try { t = localStorage.getItem("cwg-audit-token"); } catch (e) {}
-  if (t) useTeam(t, st.pick); else askForTeam();
+  if (st.session) useTeam(st.session, st.pick); else askForTeam();
 })();
 </script>
 <div class="site-version" style="position:fixed;right:6px;bottom:4px;font:10px/1 system-ui,sans-serif;color:#999;opacity:.7;pointer-events:none">__SITE_VERSION__</div>

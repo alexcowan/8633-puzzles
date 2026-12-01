@@ -1,0 +1,73 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Escaping the Rabbit Hole · participation</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Abel&family=Bree+Serif&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="ws.css">
+<style>
+.page{max-width:980px;margin:0 auto;display:grid;gap:24px}
+.ws p{margin:0 0 10px;max-width:75ch}
+.ws .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}
+.ws .err{color:var(--bad)}
+.ws table{border-collapse:collapse;width:100%;font-size:15px}
+.ws th,.ws td{text-align:left;padding:6px 8px;border-top:1px solid var(--line-soft);vertical-align:top}
+.ws th{font-family:var(--serif);color:var(--head);font-weight:normal}
+.ws td.n{font-family:var(--mono);font-size:13px}
+.ws tr.none td{color:var(--muted)}
+.ws .tablewrap{overflow-x:auto}
+[hidden]{display:none!important}
+</style></head><body>
+<main class="page">
+  <header class="ws">
+    <div class="eyebrow">Instructor</div>
+    <h1>Escaping the Rabbit Hole: who played</h1>
+    <p class="muted">Every student on the roster, with when they first and last played and how many readings they checked. A check is what counts: a student who only picked a function didn't read it. Times are in your browser's time zone. <a href="audit-results.html">Audit results</a></p>
+  </header>
+  <section class="ws panel">
+    <div class="row"><label for="code">Instructor code</label><input type="text" id="code" autocomplete="off" spellcheck="false"><button id="go">Show</button></div>
+    <p id="msg" class="muted" role="status"></p>
+  </section>
+  <section class="ws panel" id="out" hidden>
+    <div class="row" style="justify-content:space-between"><p id="sum" style="margin:0"></p><button type="button" class="ghost" id="copy">Copy for the grading sheet</button></div>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Student</th><th>Class team</th><th>First check</th><th>Last played</th><th>Picks</th><th>Checks</th><th>Best</th></tr></thead>
+      <tbody id="rows"></tbody></table></div>
+  </section>
+</main>
+<script>
+const API = "https://shrill-wood-3253.acowan.workers.dev/audit/rabbitreport";
+const $ = id => document.getElementById(id);
+const when = t => t ? new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+let students = [];
+try { $("code").value = localStorage.getItem("instructor-code") || ""; } catch (e) {}
+async function load() {
+  $("msg").textContent = "Loading…"; $("msg").className = "muted";
+  let r, d;
+  try { r = await fetch(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: $("code").value }) }); d = await r.json(); }
+  catch (e) { d = { error: "Couldn't reach the server: " + e.message }; }
+  if (!r || !r.ok || d.error) { $("msg").textContent = d.error || "Something went wrong."; $("msg").className = "err"; return; }
+  try { localStorage.setItem("instructor-code", $("code").value); } catch (e) {}
+  students = d.students; $("msg").textContent = "";
+  const played = students.filter(s => s.checks > 0).length;
+  $("sum").textContent = `${played} of ${students.length} students checked at least one reading.`;
+  const tb = $("rows"); tb.innerHTML = "";
+  students.forEach(s => {
+    const tr = document.createElement("tr"); if (!s.checks) tr.className = "none";
+    [s.name, s.class_team, when(s.first_check_at), when(s.last_at), s.picks || "", s.checks || "", s.best].forEach((v, i) => {
+      const td = document.createElement("td"); td.textContent = v; if (i >= 4) td.className = "n"; tr.append(td); });
+    tb.append(tr);
+  });
+  $("out").hidden = false;
+}
+$("go").onclick = load;
+$("code").addEventListener("keydown", e => { if (e.key === "Enter") load(); });
+// Tab-separated, one row per student, ready to paste next to the roster in the sheet.
+$("copy").onclick = async () => {
+  const rows = [["Email", "Student", "Class team", "First check", "Last played", "Checks", "Best"]]
+    .concat(students.map(s => [s.email, s.name, s.class_team, s.first_check_at ? when(s.first_check_at) : "", s.last_at ? when(s.last_at) : "", s.checks, s.best]));
+  try { await navigator.clipboard.writeText(rows.map(r => r.join("\t")).join("\n")); $("copy").textContent = "Copied"; setTimeout(() => $("copy").textContent = "Copy for the grading sheet", 1500); }
+  catch (e) { $("msg").textContent = "Couldn't copy: " + e.message; }
+};
+if ($("code").value) load();
+</script>
+<div class="site-version" style="position:fixed;right:6px;bottom:4px;font:10px/1 system-ui,sans-serif;color:#999;opacity:.7;pointer-events:none">__SITE_VERSION__</div>
+</body></html>

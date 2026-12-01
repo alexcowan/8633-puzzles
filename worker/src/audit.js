@@ -5,7 +5,7 @@
 import { QUESTIONS, SECTIONS, ENGINEERING_IDEAS } from "../../site/audit/rubric.js";
 import puppeteer from "@cloudflare/puppeteer";
 import { ANTHROPIC_URL, aiBody, aiHeaders, toolInput, apiError, pingAI } from "./ai.js";
-import { rabbitPick, rabbitLoad, rabbitCheck, rabbitSignin, rabbitTeam } from "./rabbit.js";
+import { rabbitPick, rabbitLoad, rabbitCheck, rabbitSignin, rabbitTeam, rabbitReport } from "./rabbit.js";
 import { buildSlice, sliceText, readable, priority, MAX_SLICE_CHARS, MAX_FILE_CHARS } from "../../site/audit/slice.js";
 
 const MAX_TOKENS = 12000;
@@ -30,6 +30,7 @@ export async function audit(request, env, path, cors) {
     if (action === "classteams") return await setClassTeams(b, env, cors);
     const helpers = { json, fetchWithRetry, randomToken, sha256, classCodeOk, normEmail };
     if (action === "rabbitsignin") return await rabbitSignin(b, env, cors, helpers);
+    if (action === "rabbitreport") return await rabbitReport(b, env, cors, helpers);
     // The game takes a team's audit link or its own sign-in key; the sign-in key opens nothing else.
     const isRabbit = action.startsWith("rabbit");
     const team = await teamFromToken(env, b.token) || (isRabbit ? await rabbitTeam(env, b.token, sha256) : null);

@@ -278,7 +278,7 @@ test("rabbit sign-in: class code first, then a name; finds the team (or the clas
   wr("d1", "execute", "cwg", "--local", "--command",
     "INSERT INTO roster (email, first, last, team) VALUES ('eee5v@darden.virginia.edu','Alan','Turing','Bunnies'),('fff6u@darden.virginia.edu','Kathleen','Booth','Bunnies'),('ggg7t@darden.virginia.edu','Lone','Wolf',NULL)");
   const made = await (await post("/audit/team", { code: "class123", me: "eee5v@darden.virginia.edu", name: "Bunnies" })).json();
-  await post("/audit/zip", { token: made.token, files: [{ path: "a.js", text: "x" }] });
+  await post("/audit/zip", { token: made.token, files: [{ path: "search.js", text: Array.from({ length: 11 }, (_, i) => i === 3 ? "  for (const p of c) if (matches(p)) out.push(p);" : "// line " + (i + 1)).join("\n") }] });
   assert.equal((await post("/audit/rabbitsignin", { code: "nope", email: "eee5v@darden.virginia.edu" })).status, 401);
   assert.equal((await post("/audit/rabbitsignin", { code: "class123", email: "zzz@darden.virginia.edu" })).status, 404);
   assert.equal((await post("/audit/rabbitsignin", { code: "class123", email: "ggg7t@darden.virginia.edu" })).status, 404, "on no audit team and no class team");
@@ -298,4 +298,16 @@ test("rabbit sign-in: class code first, then a name; finds the team (or the clas
   assert.ok(c.choose.length >= 2);
   const d = await (await post("/audit/rabbitsignin", { code: "class123", email: "ccc3z@darden.virginia.edu", team_id: c.choose[1].id })).json();
   assert.equal(d.team.name, c.choose[1].name);
+  // Participation: a student signed in by name who picks and checks shows up in the report, with times.
+  const pk = await (await post("/audit/rabbitpick", { token: b.session })).json();
+  await post("/audit/rabbitcheck", { token: b.session, id: pk.pick.id, answers: { "What it does": "x", "Given": "y" } });
+  await post("/audit/rabbitcheck", { token: made.token, id: pk.pick.id, answers: { "What it does": "x" } }); // by audit link: no one to credit
+  assert.equal((await post("/audit/rabbitreport", { code: "class123" })).status, 401);
+  const rep = await (await post("/audit/rabbitreport", { code: "prof456" })).json();
+  const kb = rep.students.find(x => x.email === "fff6u@darden.virginia.edu");
+  assert.equal(kb.checks, 1); assert.equal(kb.picks, 1); assert.equal(kb.best, "5 of 5"); assert.equal(kb.class_team, "Bunnies"); assert.equal(kb.audit_team, "Bunnies");
+  assert.ok(kb.first_check_at && kb.last_at);
+  const at = rep.students.find(x => x.email === "eee5v@darden.virginia.edu");
+  assert.equal(at.checks, 0); assert.equal(at.first_check_at, null);
+  assert.ok(!rep.students.some(x => x.email === "ccc3z@darden.virginia.edu"), "instructors aren't listed");
 });

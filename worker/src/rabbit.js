@@ -152,6 +152,7 @@ export async function rabbitPick(b, env, team, cors, { json, fetchWithRetry, ran
   };
   const id = randomToken().slice(0, 12), at = new Date().toISOString();
   await env.DB.prepare("INSERT INTO rabbit_picks (id, team_id, at, pick) VALUES (?, ?, ?, ?)").bind(id, team.id, at, JSON.stringify(pick)).run();
+  await logAction(env, team, "pick", id);
   return json({ pick: forPage(id, at, pick), ...(await picksLeft(env, team)) }, 200, cors);
 }
 
@@ -229,7 +230,8 @@ export async function rabbitLoad(b, env, team, cors, { json }) {
   const row = b.id
     ? await env.DB.prepare("SELECT * FROM rabbit_picks WHERE id = ? AND team_id = ?").bind(String(b.id), team.id).first()
     : null;
-  return json({ team: { name: team.name, repo_url: team.repo_url, has_repo: !!(m && m.has_repo) }, pick: row ? forPage(row.id, row.at, JSON.parse(row.pick)) : null, ...(await picksLeft(env, team)) }, 200, cors);
+  if (row) await logAction(env, team, "open", row.id);
+  return json({ team: { name: team.name, repo_url: team.repo_url, has_repo: !!(m && m.has_repo) }, who: team._who || null, pick: row ? forPage(row.id, row.at, JSON.parse(row.pick)) : null, ...(await picksLeft(env, team)) }, 200, cors);
 }
 
 export async function rabbitCheck(b, env, team, cors, { json, fetchWithRetry }) {
@@ -272,6 +274,7 @@ export async function rabbitCheck(b, env, team, cors, { json, fetchWithRetry }) 
     return r ? { label: l, verdict: String(r.verdict).toLowerCase() === "ok" ? "ok" : "thin", note: String(r.note || "") } : { label: l, verdict: "thin", note: "No comment returned for this item." };
   });
   await logGrade(env, results, null);
+  await logAction(env, team, "check", row.id, results.filter(r => r.verdict === "ok").length, results.length);
   return json({ results, summary: String(parsed.summary || ""), reading: p.reading, skip: p.skip, zoom: p.zoom, why_this_one: p.why_this_one }, 200, cors);
 }
 
@@ -313,6 +316,35 @@ export async function rabbitSignin(b, env, cors, { json, randomToken, sha256, cl
 
 export async function rabbitTeam(env, token, sha256) {
   if (!token || typeof token !== "string" || token.length > 100) return null;
-  const s = await env.DB.prepare("SELECT team_id FROM rabbit_sessions WHERE token_hash = ?").bind(await sha256(token)).first();
-  return s ? env.DB.prepare("SELECT * FROM audit_teams WHERE id = ?").bind(s.team_id).first() : null;
+  const s = await env.DB.prepare("SELECT team_id, email FROM rabbit_sessions WHERE token_hash = ?").bind(await sha256(token)).first();
+  if (!s) return null;
+  const team = await env.DB.prepare("SELECT * FROM audit_teams WHERE id = ?").bind(s.team_id).first();
+  return team ? { ...team, _who: s.email } : null;
+}
+
+// Participation: one row per pick, opened pick and check by a student signed in by name.
+async function logAction(env, team, action, pickId, ok = null, items = null) {
+  if (!team._who) return;
+  try {
+    await env.DB.prepare("INSERT INTO rabbit_log (at, email, team_id, pick_id, action, ok, items) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .bind(new Date().toISOString(), team._who, team.id, pickId, action, ok, items).run();
+  } catch {}
+}
+
+// The instructor's participation report: every student on the roster, with when they played.
+export async function rabbitReport(b, env, cors, { json }) {
+  if (!env.INSTRUCTOR_CODE || String(b.code || "").trim() !== env.INSTRUCTOR_CODE) return json({ error: "Wrong instructor code." }, 401, cors);
+  const { results: people } = await env.DB.prepare("SELECT email, first, last, preferred, team FROM roster WHERE (role IS NULL OR role != 'instructor') AND email NOT LIKE 'test.%' ORDER BY last, first").all();
+  const { results: log } = await env.DB.prepare("SELECT l.*, t.name AS team_name FROM rabbit_log l LEFT JOIN audit_teams t ON t.id = l.team_id ORDER BY l.at").all();
+  const by = new Map();
+  for (const r of log) { if (!by.has(r.email)) by.set(r.email, []); by.get(r.email).push(r); }
+  const students = people.map(p => {
+    const rows = by.get(p.email) || [], checks = rows.filter(r => r.action === "check");
+    const best = checks.reduce((m, r) => (m && m.ok / m.items >= r.ok / r.items) ? m : r, null);
+    return { email: p.email, name: `${p.preferred || p.first} ${p.last}`.trim(), class_team: p.team || "", audit_team: rows.length ? rows[rows.length - 1].team_name : "",
+      first_at: rows.length ? rows[0].at : null, last_at: rows.length ? rows[rows.length - 1].at : null,
+      picks: rows.filter(r => r.action === "pick").length, checks: checks.length, best: best ? `${best.ok} of ${best.items}` : "",
+      first_check_at: checks.length ? checks[0].at : null };
+  });
+  return json({ students }, 200, cors);
 }
