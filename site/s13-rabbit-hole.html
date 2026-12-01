@@ -28,6 +28,7 @@
 .ws .ta li{padding:6px 10px;cursor:pointer;margin:0} .ws .ta li:hover,.ws .ta li.on{background:var(--mark)}
 .ws .ta li small{color:var(--muted);font-family:var(--mono);font-size:12px;margin-left:6px}
 .ws [hidden]{display:none!important}
+.ws h1 .star{color:inherit;text-decoration:none;margin-left:2px}
 .ws pre.src.scroll{max-height:300px;overflow:auto;position:relative}
 .ws .cs-head{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;margin-top:8px}
 .ws .cs-head .where{margin:0}
@@ -44,7 +45,7 @@
 
   <header class="ws">
     <div class="eyebrow">Coding with GPT · Session 13 · In class</div>
-    <h1>Escaping the rabbit hole</h1>
+    <h1>Escaping the rabbit hole<a href="#tribute" class="star" aria-label="Footnote">*</a></h1>
     <p>Reading code is mostly knowing what not to read. I'll pick one function from your team's repo, one that matters to your app and that you can follow with a little care. You'll say what it does, what goes in, what comes out, and how it gets there. Then I'll show you my reading and zoom back out to where it sits in your app.</p>
     <p class="muted">I read the same copy of your repo the Auditor read, so there's nothing to set up. If you've pushed big changes since your last audit, re-check your repo on the audit page first.</p>
   </header>
@@ -122,6 +123,7 @@
       <dt>One level down</dt><dd id="z-down"></dd>
     </dl>
   </section>
+  <footer class="ws" id="tribute"><p class="muted" style="font-size:14px;margin:6px 0 0">*A tribute to Chris Marshall and JD Shannon</p></footer>
 </main>
 
 <script>
