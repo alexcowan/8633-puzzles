@@ -235,6 +235,8 @@ test("s13-rabbit-hole.html: no link: class code first, then a name, then the tea
   await page.getByText("isn't the class code").waitFor({ timeout: 3000 });
   await page.locator("#code").fill("class123"); await page.locator("#code-go").click();
   await page.locator("#name-q").waitFor({ state: "visible", timeout: 3000 });
+  assert.equal(await page.locator("#ask-text").innerText(), "What's your name?");
+  assert.ok(await page.locator("#code-row").isHidden());
   await page.locator("#name-q").pressSequentially("Ada");
   await page.locator("#name-list li").first().waitFor({ timeout: 3000 });
   await page.locator("#name-list li").first().dispatchEvent("mousedown");

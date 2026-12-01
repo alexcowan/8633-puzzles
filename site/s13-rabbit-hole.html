@@ -51,13 +51,13 @@
   </header>
 
   <section class="ws panel" id="teampanel">
-    <h2>Your team</h2>
+    <h2>You</h2>
     <div id="team-known" hidden>
       <p><b id="team-name"></b> <span class="muted" id="team-repo"></span></p>
       <button type="button" class="ghost" id="team-change">Not you, or not your team?</button>
     </div>
     <div id="team-ask" hidden>
-      <p>Enter the class code (it's on the Canvas page), then find your name. I'll find your team from there, and your work here counts toward your participation.</p>
+      <p id="ask-text">Enter the class code. It's on the Canvas page.</p>
       <div class="row" id="code-row"><input type="text" id="code" placeholder="Class code" autocomplete="off" style="max-width:180px;font-family:var(--mono)"><button type="button" id="code-go">Go</button></div>
       <div class="row" id="name-row" hidden style="margin-top:10px"><div class="ta"><input type="text" id="name-q" placeholder="Start typing your name" autocomplete="off"><ul id="name-list" hidden></ul></div></div>
       <div class="row" id="choose-row" hidden style="margin-top:10px"></div>
@@ -75,11 +75,7 @@
       <pre class="src" id="pick-code" aria-label="The function to read"></pre>
     </div>
     <div class="row"><button type="button" id="pick-go">Pick a function</button><span class="st" id="pick-st"></span></div>
-    <div id="team-picks" hidden>
-      <p class="muted" style="margin:14px 0 0">Your team's picks so far (<span id="picks-left"></span> left). Reading the same one as a teammate is fine, and makes for a better conversation.</p>
-      <ul class="picks" id="picks"></ul>
-    </div>
-  </section>
+</section>
 
   <section class="ws panel" id="readpanel" hidden>
     <h2>Read it</h2>
@@ -153,7 +149,7 @@ function tokenFrom(s) { const m = /#t=([\w-]{20,})/.exec(s || ""); return m ? m[
 function askForTeam(msg) {
   token = null; $("team-known").hidden = true; $("team-ask").hidden = false;
   ["pickpanel", "readpanel", "rubric", "checkpanel", "zoompanel"].forEach(id => $(id).hidden = true);
-  $("name-row").hidden = true; $("choose-row").hidden = true; $("code-row").hidden = false; $("code").readOnly = false;
+  $("name-row").hidden = true; $("choose-row").hidden = true; $("code-row").hidden = false; $("code").readOnly = false; $("ask-text").textContent = "Enter the class code. It's on the Canvas page.";
   try { $("code").value = localStorage.getItem("cwg-code") || ""; } catch (e) {}
   say("team-st", msg || "", msg ? "err" : "");
 }
@@ -180,7 +176,7 @@ $("code-go").onclick = async () => {
   try {
     await call("roster", { code, q: "" });
     try { localStorage.setItem("cwg-code", code); } catch (e) {}
-    $("code").readOnly = true; $("code-row").hidden = true; $("name-row").hidden = false; say("team-st", ""); $("name-q").focus();
+    $("code").readOnly = true; $("code-row").hidden = true; $("name-row").hidden = false; $("ask-text").textContent = "What's your name?"; say("team-st", ""); $("name-q").focus();
   } catch (e) { say("team-st", e.status === 401 ? "That isn't the class code. It's on the Canvas page." : e.message, "err"); }
 };
 $("code").addEventListener("keydown", e => { if (e.key === "Enter") $("code-go").click(); });
@@ -219,24 +215,9 @@ $("team-change").onclick = () => { store({ session: null, pick: null, name: null
 
 /* ---------- the pick ---------- */
 function drawPicks(d) {
-  $("picks-left").textContent = d.left;
   $("pick-go").textContent = pick ? "Pick a different one" : "Pick a function";
   $("pick-go").disabled = d.left <= 0;
-  const ul = $("picks"); ul.innerHTML = "";
-  (d.picks || []).forEach(p => {
-    const li = document.createElement("li");
-    const label = document.createElement("span"); label.textContent = `${p.name} · ${p.path}:${p.start}–${p.end}`;
-    li.append(label);
-    if (pick && pick.id === p.id) { label.className = "cur"; li.append(" (reading)"); }
-    else { const b = document.createElement("button"); b.type = "button"; b.className = "ghost"; b.textContent = "Read this one"; b.onclick = () => openPick(p.id); li.append(b); }
-    ul.append(li);
-  });
-  $("team-picks").hidden = !(d.picks || []).length;
-}
-async function openPick(id) {
-  say("pick-st", "Opening…");
-  try { const d = await call("rabbitload", { id }); if (d.pick) showPick(d.pick); drawPicks(d); say("pick-st", ""); }
-  catch (e) { say("pick-st", e.message, "err"); }
+  if (d.left <= 0) say("pick-st", "Your team has used all its picks.", "err");
 }
 function showPick(p) {
   pick = p; store({ pick: p.id });
