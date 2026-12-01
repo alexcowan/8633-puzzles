@@ -15,7 +15,7 @@ const PORT = 8766, BASE = `http://localhost:${PORT}/`;
 const GRADER = /shrill-wood-3253\.acowan\.workers\.dev/;
 // Errors a puzzle shows on purpose: the S4 warm-up's broken checkbox is the bug students find.
 const PLANTED = { "s4-checkbox.html": /Cannot read properties of null \(reading 'addEventListener'\)/ };
-const NO_GRADER = new Set(["index.html", "s1-warmup.html", "s2-github-setup.html", "s2-read-the-plan.html", "s4-seam.html", "terms.html", "stats.html", "syllabus.html", "quiz.html", "audit.html", "audit-results.html", "s13-the-rest.html", "s13-security-audit.html", "s13-rabbit-hole.html"]);
+const NO_GRADER = new Set(["index.html", "s1-warmup.html", "s2-github-setup.html", "s2-read-the-plan.html", "s4-seam.html", "terms.html", "stats.html", "syllabus.html", "quiz.html", "audit.html", "audit-results.html", "s13-the-rest.html", "s13-security-audit.html", "s13-rabbit-hole.html", "rabbit-report.html"]);
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml", ".jpg": "image/jpeg" };
 
 let server, browser;
@@ -190,10 +190,15 @@ test("quiz.html: sends name and every answer (no class code), then shows where t
   await ctx.close();
 });
 
-test("s13-rabbit-hole.html: team from the audit link, a pick with real line numbers, check, then the zoom-out", async () => {
-  const { ctx, page, sent } = await openPage("s13-rabbit-hole.html#t=" + "T".repeat(24));
-  await page.getByText("FAKE-TEAM").waitFor({ timeout: 3000 });
-  assert.ok(!page.url().includes("#t="), "the token comes out of the address bar");
+async function openRabbit() {
+  const o = await openPage("s13-rabbit-hole.html");
+  await o.page.evaluate(() => localStorage.setItem("cwg-s13-rabbit", JSON.stringify({ session: "S".repeat(24), name: "Ada Lovelace" })));
+  await o.page.reload({ waitUntil: "networkidle" });
+  return o;
+}
+test("s13-rabbit-hole.html: signed in, a pick with real line numbers, check, then the zoom-out", async () => {
+  const { ctx, page, sent } = await openRabbit();
+  await page.getByText("Ada Lovelace · FAKE-TEAM").waitFor({ timeout: 3000 });
   await page.locator("#pick-go").click();
   await page.locator("#pick-code span").first().waitFor({ timeout: 3000 });
   assert.equal(await page.locator("#pick-code span").first().getAttribute("data-n"), "10");
@@ -214,7 +219,7 @@ test("s13-rabbit-hole.html: team from the audit link, a pick with real line numb
   await page.locator("#check").click();
   await page.getByText("FAKE-IDEA").waitFor({ timeout: 3000 });
   const chk = sent.filter(s => s.path === "/audit/rabbitcheck").at(-1).body;
-  assert.equal(chk.id, "pick00000001"); assert.equal(chk.token, "T".repeat(24)); assert.equal(chk.answers["The skip"], "my a-skip");
+  assert.equal(chk.id, "pick00000001"); assert.equal(chk.token, "S".repeat(24)); assert.equal(chk.answers["The skip"], "my a-skip");
   const shown = await page.locator("body").innerText();
   for (const t of ["FAKE-NOTE The steps", "My read: FAKE-DOES", "FAKE-STORY", "FAKE-DOWN"]) assert.ok(shown.includes(t), t);
   // A reload comes back to the same pick with the answers still there.
@@ -230,6 +235,8 @@ test("s13-rabbit-hole.html: no link: class code first, then a name, then the tea
   await page.getByText("isn't the class code").waitFor({ timeout: 3000 });
   await page.locator("#code").fill("class123"); await page.locator("#code-go").click();
   await page.locator("#name-q").waitFor({ state: "visible", timeout: 3000 });
+  assert.equal(await page.locator("#ask-text").innerText(), "What's your name?");
+  assert.ok(await page.locator("#code-row").isHidden());
   await page.locator("#name-q").pressSequentially("Ada");
   await page.locator("#name-list li").first().waitFor({ timeout: 3000 });
   await page.locator("#name-list li").first().dispatchEvent("mousedown");
@@ -243,7 +250,7 @@ test("s13-rabbit-hole.html: no link: class code first, then a name, then the tea
 });
 
 test("s13-rabbit-hole.html: no skip and no call site means neither shows; empty zoom rows hide", async () => {
-  const { ctx, page } = await openPage("s13-rabbit-hole.html#t=" + "T".repeat(24));
+  const { ctx, page } = await openRabbit();
   await page.route(/rabbit(pick|check)$/, async route => {
     const cors = { "access-control-allow-origin": "*", "content-type": "application/json" };
     if (route.request().url().endsWith("rabbitpick")) return route.fulfill({ headers: cors, body: JSON.stringify({ pick: { id: "p9", path: "a.js", start: 1, end: 4, name: "f", kind: "function", note: "", skip: null, call_site: null, code: ["function f() {", "  return 1;", "  // x", "}"] }, picks: [], left: 15 }) });
@@ -260,7 +267,7 @@ test("s13-rabbit-hole.html: no skip and no call site means neither shows; empty 
 });
 
 test("s13-rabbit-hole.html?reset: a cold start, as a new student sees it", async () => {
-  const { ctx, page } = await openPage("s13-rabbit-hole.html#t=" + "T".repeat(24));
+  const { ctx, page } = await openRabbit();
   await page.getByText("FAKE-TEAM").waitFor({ timeout: 3000 });
   await page.goto(BASE + "s13-rabbit-hole.html?reset", { waitUntil: "networkidle" });
   assert.ok(!page.url().includes("reset"));
