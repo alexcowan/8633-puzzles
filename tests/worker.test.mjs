@@ -255,7 +255,7 @@ test("rabbit: pick from the team's repo (with one retry), reload it, check a rea
   assert.equal(r.pick.code[0], "function searchParts(typed, catalog) {"); assert.equal(r.pick.code.length, 9);
   assert.deepEqual(r.pick.skip, { call: "matches", line: 4 });
   assert.equal(r.pick.reading, undefined, "the page doesn't get the answers before the check");
-  assert.deepEqual(r.pick.call_site, { path: "search.js", line: 11, start: 9, code: ["}", "", "function other() {}"] });
+  assert.deepEqual(r.pick.call_site, { path: "search.js", line: 11, start: 1, code: search.split("\n") });
   assert.equal(r.picks.length, 1); assert.equal(r.left, 15);
   assert.match(JSON.stringify(fake.state.last.messages), /4\| {3}for \(const p of catalog\)/, "the AI sees numbered lines");
   // Reload by id.

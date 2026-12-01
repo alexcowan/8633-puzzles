@@ -28,6 +28,11 @@
 .ws .ta li{padding:6px 10px;cursor:pointer;margin:0} .ws .ta li:hover,.ws .ta li.on{background:var(--mark)}
 .ws .ta li small{color:var(--muted);font-family:var(--mono);font-size:12px;margin-left:6px}
 .ws [hidden]{display:none!important}
+.ws h1 .star{color:inherit;text-decoration:none;margin-left:2px}
+.ws pre.src.scroll{max-height:300px;overflow:auto;position:relative}
+.ws .cs-head{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;margin-top:8px}
+.ws .cs-head .where{margin:0}
+.ws .cs-head button{font-size:13px;padding:2px 10px}
 .ws .go{font-family:var(--serif);font-size:19px;color:var(--head);border-left:4px solid var(--accent);padding:6px 12px;margin:4px 0 12px;background:var(--bg)}
 .ws .go a{color:var(--accent);text-underline-offset:3px;text-decoration:none;margin-left:6px}
 .ws .st{font-size:15px}
@@ -40,7 +45,7 @@
 
   <header class="ws">
     <div class="eyebrow">Coding with GPT · Session 13 · In class</div>
-    <h1>Escaping the rabbit hole</h1>
+    <h1>Escaping the rabbit hole<a href="#tribute" class="star" aria-label="Footnote">*</a></h1>
     <p>Reading code is mostly knowing what not to read. I'll pick one function from your team's repo, one that matters to your app and that you can follow with a little care. You'll say what it does, what goes in, what comes out, and how it gets there. Then I'll show you my reading and zoom back out to where it sits in your app.</p>
     <p class="muted">I read the same copy of your repo the Auditor read, so there's nothing to set up. If you've pushed big changes since your last audit, re-check your repo on the audit page first.</p>
   </header>
@@ -82,7 +87,7 @@
     <div class="q"><label for="a-does">1. What does it do? One sentence, about what it does for your user or your app, not line by line.</label><textarea id="a-does"></textarea></div>
     <div class="q"><label for="a-given">2. Given: what goes in? Its inputs, and anything it reads along the way (the page, saved data, the app's state).</label>
       <div id="cs" hidden><button type="button" class="ghost" id="cs-go">Show me where it's called</button>
-        <div id="cs-shown" hidden><p class="where" id="cs-where" style="margin-top:8px"></p><pre class="src" id="cs-code" aria-label="Where the function is called"></pre></div></div>
+        <div id="cs-shown" hidden><div class="cs-head"><p class="where" id="cs-where"></p><button type="button" class="ghost" id="cs-home">Back to the call</button></div><pre class="src scroll" id="cs-code" tabindex="0" aria-label="Where the function is called (scrolls)"></pre></div></div>
       <textarea id="a-given"></textarea></div>
     <div class="q"><label for="a-then">3. Then: what comes out, or what changes? What it returns, what the user sees, what gets saved or sent.</label><textarea id="a-then"></textarea></div>
     <div class="q"><label for="a-steps">4. The steps. How does it get from the Given to the Then? Three to six steps, in order, in plain words.</label><textarea id="a-steps" style="min-height:110px"></textarea></div>
@@ -118,6 +123,7 @@
       <dt>One level down</dt><dd id="z-down"></dd>
     </dl>
   </section>
+  <footer class="ws" id="tribute"><p class="muted" style="font-size:14px;margin:6px 0 0">*A tribute to Chris Marshall and JD Shannon</p></footer>
 </main>
 
 <script>
@@ -253,7 +259,13 @@ function showPick(p) {
   $("zoompanel").hidden = true; $("feedback").innerHTML = ""; say("check-st", "");
   $("pick-go").textContent = "Pick a different one";
 }
-$("cs-go").onclick = () => { $("cs-shown").hidden = false; $("cs-go").hidden = true; };
+// Scroll the box so the line with the call sits in the middle.
+function rehome(smooth) {
+  const pre = $("cs-code"), line = pre.querySelector("span.skip"); if (!line) return;
+  pre.scrollTo({ top: line.offsetTop - pre.clientHeight / 2 + line.offsetHeight / 2, behavior: smooth ? "smooth" : "auto" });
+}
+$("cs-go").onclick = () => { $("cs-shown").hidden = false; $("cs-go").hidden = true; rehome(false); };
+$("cs-home").onclick = () => rehome(true);
 $("pick-go").onclick = async () => {
   $("pick-go").disabled = true; say("pick-st", "Reading your repo and choosing a function. This takes about a minute…");
   try { const d = await call("rabbitpick", {}); showPick(d.pick); drawPicks(d); say("pick-st", ""); $("pick-shown").scrollIntoView({ behavior: "smooth", block: "start" }); }

@@ -13,6 +13,7 @@ import { ANTHROPIC_URL, aiBody, aiHeaders, toolInput, apiError } from "./ai.js";
 export const RABBIT_PUZZLE = "s13-rabbit-hole";
 const MAX_PICKS = 16;          // per team: a few each for a team of four
 const MIN_LINES = 4, MAX_LINES = 60;
+const CALL_CONTEXT = 60;      // lines either side of the call
 const LABELS = ["What it does", "Given", "Then", "The steps", "The skip"];
 
 // Source files only, numbered, so the AI can cite lines and the page can show them.
@@ -129,7 +130,10 @@ export async function rabbitPick(b, env, team, cors, { json, fetchWithRetry, ran
     const p = toolInput(await res.json(), "pick_function");
     // Some replies put a nested object in as a JSON string; read it either way.
     if (p) for (const k of ["skip", "reading", "zoom", "call_site"]) p[k] = unstring(p[k]);
-    if (p && p.reading) p.reading.steps = unstring(p.reading.steps);
+    if (p && isObj(p.reading)) {
+      const st = unstring(p.reading.steps);
+      p.reading.steps = Array.isArray(st) ? st : typeof st === "string" ? st.split(/\n+/).map(x => x.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim()).filter(Boolean) : [];
+    }
     if (!p || !isObj(p.reading) || !isObj(p.zoom) || !p.reading.does || !p.zoom.story) { why = "the reply was missing parts"; continue; }
     const x = extract(slice, p);
     if (x.error) { why = x.error; continue; }
@@ -156,10 +160,21 @@ export async function rabbitPick(b, env, team, cors, { json, fetchWithRetry, ran
   return json({ pick: forPage(id, at, pick), ...(await picksLeft(env, team)) }, 200, cors);
 }
 
-function unstring(v) { if (typeof v !== "string") return v; try { return JSON.parse(v); } catch { return v; } }
+// Some replies put a nested object in as a JSON string, and now and then as the tool-call markup itself
+// (<parameter name="does">…). Read all three.
+export function unstring(v) {
+  if (typeof v !== "string") return v;
+  try { return JSON.parse(v); } catch {}
+  if (v.includes("<parameter name=")) {
+    const o = {}, re = /<parameter name="([\w-]+)">([\s\S]*?)(?=<\/parameter>|<parameter name=|$)/g; let m;
+    while ((m = re.exec(v))) o[m[1]] = unstring(m[2].trim());
+    if (Object.keys(o).length) return o;
+  }
+  return v;
+}
 const isObj = v => v && typeof v === "object" && !Array.isArray(v);
 
-// A few lines around where the function is called, if the AI found it in the slice.
+// The lines around where the function is called (the page shows them in a scroll box, centered on the call), if the AI found it in the slice.
 export function callSite(slice, c) {
   if (!isObj(c)) return null;
   const f = slice.files.find(x => x.path === c.path); const n = Math.round(Number(c.line));
@@ -167,7 +182,7 @@ export function callSite(slice, c) {
   const lines = f.text.split("\n"); const cut = lines.findIndex(l => l.startsWith("… [cut: file continues]"));
   const last = cut === -1 ? lines.length : cut;
   if (n > last) return null;
-  const start = Math.max(1, n - 2), end = Math.min(last, n + 2);
+  const start = Math.max(1, n - CALL_CONTEXT), end = Math.min(last, n + CALL_CONTEXT);
   return { path: c.path, line: n, start, code: lines.slice(start - 1, end) };
 }
 
