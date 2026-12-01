@@ -79,7 +79,10 @@
     <h2>Read it</h2>
     <p class="muted">Plain words are better than code words. Saved in this browser as you type.</p>
     <div class="q"><label for="a-does">1. What does it do? One sentence, about what it does for your user or your app, not line by line.</label><textarea id="a-does"></textarea></div>
-    <div class="q"><label for="a-given">2. Given: what goes in? Its inputs, and anything it reads along the way (the page, saved data, the app's state).</label><textarea id="a-given"></textarea></div>
+    <div class="q"><label for="a-given">2. Given: what goes in? Its inputs, and anything it reads along the way (the page, saved data, the app's state).</label>
+      <div id="cs" hidden><button type="button" class="ghost" id="cs-go">Show me where it's called</button>
+        <div id="cs-shown" hidden><p class="where" id="cs-where" style="margin-top:8px"></p><pre class="src" id="cs-code" aria-label="Where the function is called"></pre></div></div>
+      <textarea id="a-given"></textarea></div>
     <div class="q"><label for="a-then">3. Then: what comes out, or what changes? What it returns, what the user sees, what gets saved or sent.</label><textarea id="a-then"></textarea></div>
     <div class="q"><label for="a-steps">4. The steps. How does it get from the Given to the Then? Three to six steps, in order, in plain words.</label><textarea id="a-steps" style="min-height:110px"></textarea></div>
     <div class="q" id="q-skip"><label for="a-skip">5. The skip. Line <span id="skip-line"></span> calls <code id="skip-call"></code>. Don't open it. From its name and what it's handed, what do you expect it does?</label><textarea id="a-skip"></textarea></div>
@@ -236,6 +239,12 @@ function showPick(p) {
   const pre = $("pick-code"); pre.innerHTML = "";
   p.code.forEach((l, i) => { const s = document.createElement("span"); s.dataset.n = p.start + i; s.textContent = l; if (p.skip && p.start + i === p.skip.line) s.className = "skip"; pre.append(s); });
   $("q-skip").hidden = !p.skip;
+  $("cs").hidden = !p.call_site; $("cs-shown").hidden = true; $("cs-go").hidden = false;
+  if (p.call_site) {
+    $("cs-where").textContent = `${p.call_site.path} · line ${p.call_site.line}`;
+    const pc = $("cs-code"); pc.innerHTML = "";
+    p.call_site.code.forEach((l, i) => { const sp = document.createElement("span"); sp.dataset.n = p.call_site.start + i; sp.textContent = l; if (p.call_site.start + i === p.call_site.line) sp.className = "skip"; pc.append(sp); });
+  }
   if (p.skip) { $("skip-line").textContent = p.skip.line; $("skip-call").textContent = p.skip.call + "()"; }
   const saved = (load().answers || {})[p.id] || {};
   FIELDS.forEach(f => $(f).value = saved[f] || "");
@@ -243,6 +252,7 @@ function showPick(p) {
   $("zoompanel").hidden = true; $("feedback").innerHTML = ""; say("check-st", "");
   $("pick-go").textContent = "Pick a different one";
 }
+$("cs-go").onclick = () => { $("cs-shown").hidden = false; $("cs-go").hidden = true; };
 $("pick-go").onclick = async () => {
   $("pick-go").disabled = true; say("pick-st", "Reading your repo and choosing a function. This takes about a minute…");
   try { const d = await call("rabbitpick", {}); showPick(d.pick); drawPicks(d); say("pick-st", ""); $("pick-shown").scrollIntoView({ behavior: "smooth", block: "start" }); }
@@ -271,7 +281,7 @@ $("check").onclick = async () => {
       el.innerHTML = `<div class="fbhead"><b class="${x.verdict === "ok" ? "ok" : "thin"}">${x.verdict === "ok" ? "OK" : "THIN"}</b><span class="fblabel"></span></div><div></div><div class="mine"></div>`;
       el.querySelector(".fblabel").textContent = x.label; el.children[1].textContent = x.note || "";
       const m = el.querySelector(".mine");
-      if (x.label === "The steps") { m.textContent = "My read: "; const ol = document.createElement("ol"); d.reading.steps.forEach(s => { const li = document.createElement("li"); li.textContent = s; ol.append(li); }); m.append(ol); }
+      if (x.label === "The steps" && (d.reading.steps || []).length) { m.textContent = "My read: "; const ol = document.createElement("ol"); d.reading.steps.forEach(s => { const li = document.createElement("li"); li.textContent = s; ol.append(li); }); m.append(ol); }
       else if (mine[x.label]) m.textContent = "My read: " + mine[x.label];
       else m.remove();
       fb.append(el);
@@ -283,19 +293,19 @@ $("check").onclick = async () => {
 };
 const MVC = { model: "The model: it's about the data and the rules for it.", view: "The view: it's about what the user sees.", controller: "A controller: it connects what the user does to the data and back.", mixed: "Mixed: it does more than one MVC job." };
 function drawZoom(d) {
-  const z = d.zoom;
+  const z = d.zoom || {};
   $("z-why").textContent = d.why_this_one || "";
-  $("z-story").textContent = z.story;
-  $("z-mvc").textContent = (MVC[z.mvc] || "") + " " + z.mvc_note;
-  $("z-called").textContent = z.called_by;
-  $("z-deps").textContent = z.depends_on;
+  const set = (id, text) => { const dd = $(id); dd.textContent = text || ""; dd.hidden = !text; dd.previousElementSibling.hidden = !text; };
+  set("z-story", z.story);
+  set("z-mvc", z.mvc_note ? ((MVC[z.mvc] || "") + " " + z.mvc_note).trim() : (MVC[z.mvc] || ""));
+  set("z-called", z.called_by);
+  set("z-deps", z.depends_on);
   $("z-idea-name").textContent = z.idea ? z.idea.charAt(0).toUpperCase() + z.idea.slice(1) : "An engineering idea";
-  $("z-idea").textContent = z.idea_note;
-  $("z-skip").textContent = d.skip ? `${d.skip.call}(): ${d.skip.expect} ${d.skip.safe_because}` : "Nothing in these lines was worth skipping on purpose.";
-  $("z-down").textContent = z.one_level_down;
+  set("z-idea", z.idea_note);
+  set("z-skip", d.skip ? `${d.skip.call}(): ${d.skip.expect} ${d.skip.safe_because}`.trim() : "");
+  set("z-down", z.one_level_down);
   $("zoompanel").hidden = false;
 }
-
 /* ---------- start ---------- */
 (function start() {
   const st0 = load();

@@ -59,6 +59,9 @@ const PICK_TOOL = {
         expect: { type: "string", description: "What a reader can safely expect it does, from its name and what it's handed" },
         safe_because: { type: "string", description: "Why it's safe to trust it without opening it (or what would make it unsafe)" },
       }, required: ["call", "line", "expect", "safe_because"] },
+      call_site: { type: "object", description: "Where the function is called, if you can see it in the slice (leave out if not)", properties: {
+        path: { type: "string" }, line: { type: "integer", description: "The line with the call" },
+      }, required: ["path", "line"] },
       reading: { type: "object", description: "Your own plain-language reading, which the student sees after they answer", properties: {
         does: { type: "string", description: "One sentence: what it does for the user or the app" },
         given: { type: "string", description: "What goes in: parameters, and any data it reads (state, storage, the page)" },
@@ -92,7 +95,8 @@ function pickSystem() {
     "If nothing fits because the code is one long component or file, pick a contained block (kind 'block') and say so plainly in the note: that's a readability finding, not a failure.",
     "Use the exact path and line numbers shown. start_line is the first line of the function (its signature, or a comment directly above it), end_line its closing line.",
     "Write your reading in plain words for an MBA reader, about what it does for the user and the app, not line by line. In the course, 'model' means the data model (MVC); call language models 'AI'. Stories never prescribe the implementation. The engineering ideas the course teaches: " + ENGINEERING_IDEAS.join(", ") + ".",
-    "Don't invent anything you can't see in the slice: if you can't see what calls it, say so.",
+    "If you can see where the function is called, give that line as call_site, so a student can look at what it's handed.",
+    "Don't invent anything you can't see in the slice: if you can't see what calls it, say so and leave call_site out.",
     "Call the pick_function tool exactly once. Don't answer in text.",
   ].join("\n");
 }
@@ -123,7 +127,10 @@ export async function rabbitPick(b, env, team, cors, { json, fetchWithRetry, ran
     catch { return json({ error: "I couldn't reach the AI. Try again in a minute." }, 502, cors); }
     if (!res.ok) return json({ error: "The AI is unavailable right now (" + res.status + ": " + apiError(await res.text()).slice(0, 160) + "). Try again in a minute." }, 502, cors);
     const p = toolInput(await res.json(), "pick_function");
-    if (!p || !p.reading || !p.zoom) { why = "the reply was missing parts"; continue; }
+    // Some replies put a nested object in as a JSON string; read it either way.
+    if (p) for (const k of ["skip", "reading", "zoom", "call_site"]) p[k] = unstring(p[k]);
+    if (p && p.reading) p.reading.steps = unstring(p.reading.steps);
+    if (!p || !isObj(p.reading) || !isObj(p.zoom) || !p.reading.does || !p.zoom.story) { why = "the reply was missing parts"; continue; }
     const x = extract(slice, p);
     if (x.error) { why = x.error; continue; }
     input = { ...p, start: x.start, end: x.end, code: x.code };
@@ -132,22 +139,41 @@ export async function rabbitPick(b, env, team, cors, { json, fetchWithRetry, ran
 
   // The skip has to be a call that's really in these lines; if it isn't, the page leaves that question out.
   const s = input.skip || {};
-  const hit = input.code.findIndex(l => s.call && l.includes(String(s.call).replace(/\(.*$/, "")));
-  const skip = hit === -1 ? null : { call: String(s.call).replace(/\(.*$/, ""), line: input.start + hit, expect: String(s.expect || ""), safe_because: String(s.safe_because || "") };
+  const callName = String(s.call || "").replace(/\(.*$/, "").trim();
+  const shortName = callName.split(".").pop();
+  const atLine = Number(s.line) - input.start;
+  const hit = !shortName ? -1 : (input.code[atLine] && input.code[atLine].includes(shortName) ? atLine : input.code.findIndex(l => l.includes(shortName)));
+  const skip = hit === -1 ? null : { call: shortName, line: input.start + hit, expect: String(s.expect || ""), safe_because: String(s.safe_because || "") };
   const pick = {
     path: input.path, start: input.start, end: input.end, code: input.code, name: String(input.name || ""),
     kind: input.kind === "block" ? "block" : "function", why_this_one: String(input.why_this_one || ""), note: String(input.note || ""),
     skip, reading: { does: String(input.reading.does || ""), given: String(input.reading.given || ""), then: String(input.reading.then || ""), steps: (Array.isArray(input.reading.steps) ? input.reading.steps : []).slice(0, 8).map(String) },
     zoom: Object.fromEntries(Object.entries(input.zoom).map(([k, v]) => [k, String(v || "")])),
+    call_site: callSite(slice, input.call_site),
   };
   const id = randomToken().slice(0, 12), at = new Date().toISOString();
   await env.DB.prepare("INSERT INTO rabbit_picks (id, team_id, at, pick) VALUES (?, ?, ?, ?)").bind(id, team.id, at, JSON.stringify(pick)).run();
   return json({ pick: forPage(id, at, pick), ...(await picksLeft(env, team)) }, 200, cors);
 }
 
+function unstring(v) { if (typeof v !== "string") return v; try { return JSON.parse(v); } catch { return v; } }
+const isObj = v => v && typeof v === "object" && !Array.isArray(v);
+
+// A few lines around where the function is called, if the AI found it in the slice.
+export function callSite(slice, c) {
+  if (!isObj(c)) return null;
+  const f = slice.files.find(x => x.path === c.path); const n = Math.round(Number(c.line));
+  if (!f || !(n >= 1)) return null;
+  const lines = f.text.split("\n"); const cut = lines.findIndex(l => l.startsWith("… [cut: file continues]"));
+  const last = cut === -1 ? lines.length : cut;
+  if (n > last) return null;
+  const start = Math.max(1, n - 2), end = Math.min(last, n + 2);
+  return { path: c.path, line: n, start, code: lines.slice(start - 1, end) };
+}
+
 // What the page sees before the student answers: the code and the question, not the readings.
 function forPage(id, at, p) {
-  return { id, at, path: p.path, start: p.start, end: p.end, code: p.code, name: p.name, kind: p.kind, note: p.note, skip: p.skip ? { call: p.skip.call, line: p.skip.line } : null };
+  return { id, at, path: p.path, start: p.start, end: p.end, code: p.code, name: p.name, kind: p.kind, note: p.note, skip: p.skip ? { call: p.skip.call, line: p.skip.line } : null, call_site: p.call_site || null };
 }
 async function picksLeft(env, team) {
   const { results } = await env.DB.prepare("SELECT id, at, pick FROM rabbit_picks WHERE team_id = ? ORDER BY at").bind(team.id).all();

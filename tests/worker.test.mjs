@@ -255,6 +255,7 @@ test("rabbit: pick from the team's repo (with one retry), reload it, check a rea
   assert.equal(r.pick.code[0], "function searchParts(typed, catalog) {"); assert.equal(r.pick.code.length, 9);
   assert.deepEqual(r.pick.skip, { call: "matches", line: 4 });
   assert.equal(r.pick.reading, undefined, "the page doesn't get the answers before the check");
+  assert.deepEqual(r.pick.call_site, { path: "search.js", line: 11, start: 9, code: ["}", "", "function other() {}"] });
   assert.equal(r.picks.length, 1); assert.equal(r.left, 15);
   assert.match(JSON.stringify(fake.state.last.messages), /4\| {3}for \(const p of catalog\)/, "the AI sees numbered lines");
   // Reload by id.
@@ -265,7 +266,7 @@ test("rabbit: pick from the team's repo (with one retry), reload it, check a rea
   const c = await (await post("/audit/rabbitcheck", { token, id: r.pick.id, answers: { "What it does": "finds parts", "Given": "typed text", "Then": "a list", "The steps": "a, b, c", "The skip": "checks a match" } })).json();
   assert.deepEqual(c.results.map(x => x.label), ["What it does", "Given", "Then", "The steps", "The skip"]);
   assert.equal(fake.state.last.model, "claude-haiku-5-5");
-  assert.equal(c.zoom.mvc, "controller"); assert.equal(c.reading.steps.length, 3); assert.match(c.skip.expect, /matches/);
+  assert.equal(c.zoom.mvc, "controller"); assert.equal(c.zoom.story, "Trent finds a part by number."); assert.equal(c.reading.steps.length, 3); assert.match(c.skip.expect, /matches/);
   const g = JSON.parse(wr("d1", "execute", "cwg", "--local", "--json", "--command", "SELECT puzzle, items FROM grades WHERE puzzle = 's13-rabbit-hole'"))[0].results;
   assert.deepEqual(g, [{ puzzle: "s13-rabbit-hole", items: 5 }]);
   // Another team can't open this pick.

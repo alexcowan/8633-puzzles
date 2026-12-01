@@ -63,7 +63,7 @@ function fakeGrader(sent) {
     if (url.includes("/audit/rabbit")) {
       if (body && body.token !== "T".repeat(24) && body.token !== "S".repeat(24)) return route.fulfill({ status: 401, headers: cors, body: JSON.stringify({ error: "That team link isn't valid any more." }) });
       const p = { id: "pick00000001", at: "2026-12-01T10:00:00Z", path: "src/search.js", start: 10, end: 14, name: "searchParts", kind: "function", note: "", skip: { call: "matches", line: 12 },
-        code: ["function searchParts(q) {", "  const out = [];", "  for (const p of CATALOG) if (matches(p, q)) out.push(p);", "  return out;", "}"] };
+        call_site: { path: "src/app.js", line: 31, start: 29, code: ["a", "b", "const hits = searchParts(q);", "d", "e"] }, code: ["function searchParts(q) {", "  const out = [];", "  for (const p of CATALOG) if (matches(p, q)) out.push(p);", "  return out;", "}"] };
       const team = { name: "FAKE-TEAM", repo_url: "https://github.com/x/y", has_repo: true };
       if (url.endsWith("/rabbitload")) return route.fulfill({ headers: cors, body: JSON.stringify({ team, pick: body.id ? p : null, picks: body.id ? [p] : [], left: body.id ? 15 : 16 }) });
       if (url.endsWith("/rabbitpick")) return route.fulfill({ headers: cors, body: JSON.stringify({ pick: p, picks: [p], left: 15 }) });
@@ -199,6 +199,10 @@ test("s13-rabbit-hole.html: team from the audit link, a pick with real line numb
   assert.equal(await page.locator("#pick-code span").first().getAttribute("data-n"), "10");
   assert.equal(await page.locator("#pick-code span.skip").getAttribute("data-n"), "12");
   assert.match(await page.locator("#q-skip").innerText(), /Line 12 calls matches\(\)/);
+  assert.ok(await page.locator("#cs-shown").isHidden(), "the call site waits for the button");
+  await page.locator("#cs-go").click();
+  assert.equal(await page.locator("#cs-code span.skip").innerText(), "const hits = searchParts(q);");
+  assert.equal(await page.locator("#cs-code span.skip").getAttribute("data-n"), "31");
   for (const f of ["a-does", "a-given", "a-then", "a-steps", "a-skip"]) await page.locator("#" + f).fill("my " + f);
   await page.locator("#check").click();
   await page.getByText("FAKE-IDEA").waitFor({ timeout: 3000 });
@@ -228,5 +232,22 @@ test("s13-rabbit-hole.html: no link: class code first, then a name, then the tea
   assert.equal(sent.filter(s => s.path === "/audit/rabbitload").at(-1).body.token, "S".repeat(24));
   // A reload stays signed in.
   await page.reload(); await page.getByText("FAKE-TEAM").waitFor({ timeout: 3000 });
+  await ctx.close();
+});
+
+test("s13-rabbit-hole.html: no skip and no call site means neither shows; empty zoom rows hide", async () => {
+  const { ctx, page } = await openPage("s13-rabbit-hole.html#t=" + "T".repeat(24));
+  await page.route(/rabbit(pick|check)$/, async route => {
+    const cors = { "access-control-allow-origin": "*", "content-type": "application/json" };
+    if (route.request().url().endsWith("rabbitpick")) return route.fulfill({ headers: cors, body: JSON.stringify({ pick: { id: "p9", path: "a.js", start: 1, end: 4, name: "f", kind: "function", note: "", skip: null, call_site: null, code: ["function f() {", "  return 1;", "  // x", "}"] }, picks: [], left: 15 }) });
+    return route.fulfill({ headers: cors, body: JSON.stringify({ results: [{ label: "What it does", verdict: "ok", note: "n" }], summary: "", reading: { does: "d", given: "g", then: "t", steps: [] }, skip: null, zoom: { story: "STORY-ONLY" }, why_this_one: "" }) });
+  });
+  await page.getByText("FAKE-TEAM").waitFor({ timeout: 3000 });
+  await page.locator("#pick-go").click(); await page.locator("#pick-code span").first().waitFor({ timeout: 3000 });
+  assert.ok(await page.locator("#q-skip").isHidden()); assert.ok(await page.locator("#cs").isHidden());
+  await page.locator("#a-does").fill("x"); await page.locator("#check").click();
+  await page.getByText("STORY-ONLY").waitFor({ timeout: 3000 });
+  assert.ok(await page.locator("#z-mvc").isHidden()); assert.ok(await page.locator("#z-down").isHidden());
+  assert.ok(!(await page.locator("#zoompanel").innerText()).includes("undefined"));
   await ctx.close();
 });
