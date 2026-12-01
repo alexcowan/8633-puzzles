@@ -240,7 +240,7 @@ test("audit: team setup from the roster, private link, materials, two rounds, in
   assert.ok(res2.unassigned.some(m => m.email === "bbb2y@darden.virginia.edu"));
 });
 
-// ---------- Skipping the Rabbit Hole (reads the repo slice the audit already has) ----------
+// ---------- Escaping the Rabbit Hole (reads the repo slice the audit already has) ----------
 test("rabbit: pick from the team's repo (with one retry), reload it, check a reading, then zoom out", async () => {
   wr("d1", "execute", "cwg", "--local", "--command", "INSERT INTO roster (email, first, last) VALUES ('ddd4w@darden.virginia.edu','Grace','Hopper')");
   const { token } = await (await post("/audit/team", { code: "class123", me: "ddd4w@darden.virginia.edu", name: "Rabbits" })).json();

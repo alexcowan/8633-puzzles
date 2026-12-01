@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><script>/* Instructor reset: add ?reset to any puzzle URL to clear saved work on every puzzle (keeps the class code). */(function(){try{if(!/[?&]reset\b/.test(location.search))return;Object.keys(localStorage).forEach(function(k){if(k!=="cwg-code"&&(/^cwg-s\d/.test(k)||/^cwg-quiz/.test(k)||/^(ptr|pick|stf)-draft$/.test(k)||k==="gh-setup"))localStorage.removeItem(k);});location.replace(location.pathname);}catch(e){}})();</script><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Skipping the Rabbit Hole</title>
+<title>Escaping the Rabbit Hole</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Abel&family=Bree+Serif&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="ws.css">
 <style>
@@ -27,6 +27,8 @@
 .ws .ta li{padding:6px 10px;cursor:pointer;margin:0} .ws .ta li:hover,.ws .ta li.on{background:var(--mark)}
 .ws .ta li small{color:var(--muted);font-family:var(--mono);font-size:12px;margin-left:6px}
 .ws [hidden]{display:none!important}
+.ws .go{font-family:var(--serif);font-size:19px;color:var(--head);border-left:4px solid var(--accent);padding:6px 12px;margin:4px 0 12px;background:var(--bg)}
+.ws .go a{color:var(--accent);text-underline-offset:3px;text-decoration:none;margin-left:6px}
 .ws .st{font-size:15px}
 .ws .st.err{color:var(--bad)}
 .ws .st.ok{color:var(--ok)}
@@ -37,7 +39,7 @@
 
   <header class="ws">
     <div class="eyebrow">Coding with GPT · Session 13 · In class</div>
-    <h1>Skipping the rabbit hole</h1>
+    <h1>Escaping the rabbit hole</h1>
     <p>Reading code is mostly knowing what not to read. I'll pick one function from your team's repo, one that matters to your app and that you can follow with a little care. You'll say what it does, what goes in, what comes out, and how it gets there. Then I'll show you my reading and zoom back out to where it sits in your app.</p>
     <p class="muted">I read the same copy of your repo the Auditor read, so there's nothing to set up. If you've pushed big changes since your last audit, re-check your repo on the audit page first.</p>
   </header>
@@ -61,6 +63,7 @@
     <h2>The function</h2>
     <div id="pick-none"><p>I'll read your repo and choose one. It takes about a minute.</p></div>
     <div id="pick-shown" hidden>
+      <p class="go">Skim the function and proceed to the questions below. <a href="#readpanel" aria-label="Go to the questions">↓</a></p>
       <p class="where" id="pick-where"></p>
       <p class="muted" id="pick-note" hidden></p>
       <pre class="src" id="pick-code" aria-label="The function to read"></pre>

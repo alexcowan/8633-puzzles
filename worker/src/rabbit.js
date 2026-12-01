@@ -1,4 +1,4 @@
-// Skipping the Rabbit Hole (Session 13): pick one function from a team's repo, have a student read it,
+// Escaping the Rabbit Hole (Session 13): pick one function from a team's repo, have a student read it,
 // then zoom back out. It works from the same repo slice the Auditor read, so teams sign in with their
 // audit team link and enter nothing new. Routes (under /audit/, token required):
 //   rabbitpick   choose a function (the Auditor's model reads the slice); stored, so the page can reload it
@@ -83,7 +83,7 @@ const PICK_TOOL = {
 
 function pickSystem() {
   return [
-    "You run a reading game called Skipping the Rabbit Hole for an MBA course, Coding with GPT, at Darden. Student teams of 2–4 vibe-coded an app with AI; most aren't trained engineers. Reading code is mostly knowing what not to read: you read a function, and you trust what it calls by name and by what it's handed, instead of opening everything.",
+    "You run a reading game called Escaping the Rabbit Hole for an MBA course, Coding with GPT, at Darden. Student teams of 2–4 vibe-coded an app with AI; most aren't trained engineers. Reading code is mostly knowing what not to read: you read a function, and you trust what it calls by name and by what it's handed, instead of opening everything.",
     "Pick ONE function from the team's source files for a student to read. A good pick:",
     "- is on the happy path of the app's main user story (the thing it's for), not setup, config, styling or a test;",
     `- is ${MIN_LINES}–${MAX_LINES} lines (ideally 8–30), and someone who isn't an engineer could follow it with care;`,
