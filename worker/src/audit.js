@@ -98,6 +98,7 @@ async function createTeam(b, env, cors) {
 }
 
 async function relink(env, team, cors) {
+  if (team.via_instructor) return json({ error: "This is your instructor link, so it can't make a new team link (that would break the team's own link). Ask the team for theirs." }, 403, cors);
   const token = randomToken();
   await env.DB.prepare("UPDATE audit_teams SET token_hash = ? WHERE id = ?").bind(await sha256(token), team.id).run();
   return json({ token }, 200, cors);
@@ -130,8 +131,26 @@ async function reset(env, team, cors) {
   return json(await view(env, await fresh(env, team)), 200, cors);
 }
 
+// Instructor links: "i-<team id>-<signature>", signed with the instructor code, so the results page can
+// open any team's audit page without knowing (or replacing) the team's own link. Nothing is stored;
+// changing INSTRUCTOR_CODE retires them all.
+async function instructorToken(env, teamId) {
+  return "i-" + teamId + "-" + (await hmac(env.INSTRUCTOR_CODE, "open:" + teamId)).slice(0, 32);
+}
+async function hmac(key, msg) {
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(msg));
+  return [...new Uint8Array(sig)].map(x => x.toString(16).padStart(2, "0")).join("");
+}
+
 async function teamFromToken(env, token) {
   if (!token || typeof token !== "string" || token.length > 100) return null;
+  const m = /^i-(.+)-([0-9a-f]{32})$/.exec(token);
+  if (m && env.INSTRUCTOR_CODE) {
+    if (token !== await instructorToken(env, m[1])) return null;
+    const team = await env.DB.prepare("SELECT * FROM audit_teams WHERE id = ?").bind(m[1]).first();
+    return team ? { ...team, via_instructor: true } : null;
+  }
   return env.DB.prepare("SELECT * FROM audit_teams WHERE token_hash = ?").bind(await sha256(token)).first();
 }
 
@@ -628,7 +647,7 @@ async function results(b, env, cors) {
     const latest = ok[ok.length - 1] || null;
     const counted = latest ? latest.result.counts.good + latest.result.counts.work + latest.result.counts.missing : 0;
     const pct = latest && counted ? Math.round(100 * (latest.result.counts.good + 0.5 * latest.result.counts.work) / counted) : null;
-    out.push({ ...v.team, asks: v.asks, material: v.material, runs: v.runs.length, errors: v.runs.filter(r => r.error).length, latest, pct, reports: ok });
+    out.push({ ...v.team, open: await instructorToken(env, t.id), asks: v.asks, material: v.material, runs: v.runs.length, errors: v.runs.filter(r => r.error).length, latest, pct, reports: ok });
   }
   // Every class team from the roster, matched to the audit team that shares the most members.
   const { results: people } = await env.DB.prepare("SELECT email, first, last, preferred, team FROM roster WHERE role IS NULL OR role != 'instructor' ORDER BY last, first").all();
