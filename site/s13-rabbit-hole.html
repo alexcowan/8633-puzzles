@@ -21,6 +21,12 @@
 .ws dl.zoom dt{font-family:var(--serif);color:var(--head)}
 .ws dl.zoom dd{margin:0}
 @media (max-width:620px){.ws dl.zoom{grid-template-columns:1fr}.ws dl.zoom dd{margin-bottom:8px}}
+.ws .ta{position:relative;flex:1 1 280px}
+.ws .ta input{width:100%;box-sizing:border-box}
+.ws .ta ul{position:absolute;z-index:5;left:0;right:0;top:100%;margin:2px 0 0;padding:0;list-style:none;background:var(--panel);border:1px solid var(--line);border-radius:4px;max-height:240px;overflow:auto}
+.ws .ta li{padding:6px 10px;cursor:pointer;margin:0} .ws .ta li:hover,.ws .ta li.on{background:var(--mark)}
+.ws .ta li small{color:var(--muted);font-family:var(--mono);font-size:12px;margin-left:6px}
+.ws [hidden]{display:none!important}
 .ws .st{font-size:15px}
 .ws .st.err{color:var(--bad)}
 .ws .st.ok{color:var(--ok)}
@@ -43,8 +49,10 @@
       <button type="button" class="ghost" id="team-change">Not your team?</button>
     </div>
     <div id="team-ask" hidden>
-      <p>Paste your team's audit link (on the audit page, under "Your team's private link").</p>
-      <div class="row"><input type="text" id="team-link" placeholder="https://…/audit.html#t=…" autocomplete="off" style="flex:1 1 360px"><button type="button" id="team-go">Use this link</button></div>
+      <p>Enter the class code (it's on the Canvas page), then find your name. I'll find your team from there.</p>
+      <div class="row" id="code-row"><input type="text" id="code" placeholder="Class code" autocomplete="off" style="max-width:180px;font-family:var(--mono)"><button type="button" id="code-go">Go</button></div>
+      <div class="row" id="name-row" hidden style="margin-top:10px"><div class="ta"><input type="text" id="name-q" placeholder="Start typing your name" autocomplete="off"><ul id="name-list" hidden></ul></div></div>
+      <div class="row" id="choose-row" hidden style="margin-top:10px"></div>
     </div>
     <p class="st" id="team-st"></p>
   </section>
@@ -126,17 +134,20 @@ async function call(action, body) {
 }
 
 /* ---------- team ---------- */
-function tokenFrom(s) { const m = /#t=([\w-]{20,})/.exec(s || "") || /^([\w-]{20,})$/.exec(String(s || "").trim()); return m ? m[1] : null; }
+// A team's audit link opens the game too (and the audit page leaves it in this browser), but most students
+// sign in here: class code first, then their name from the roster. That gives a key that opens only this game.
+function tokenFrom(s) { const m = /#t=([\w-]{20,})/.exec(s || ""); return m ? m[1] : null; }
 function askForTeam(msg) {
   token = null; $("team-known").hidden = true; $("team-ask").hidden = false;
   ["pickpanel", "readpanel", "rubric", "checkpanel", "zoompanel"].forEach(id => $(id).hidden = true);
+  $("name-row").hidden = true; $("choose-row").hidden = true; $("code-row").hidden = false; $("code").readOnly = false;
+  try { $("code").value = localStorage.getItem("cwg-code") || ""; } catch (e) {}
   say("team-st", msg || "", msg ? "err" : "");
 }
 async function useTeam(t, pickId) {
   token = t; say("team-st", "Finding your team…");
   try {
     const d = await call("rabbitload", { id: pickId || null });
-    try { localStorage.setItem("cwg-audit-token", t); } catch (e) {}
     $("team-name").textContent = d.team.name;
     $("team-repo").textContent = d.team.repo_url ? "· " + d.team.repo_url.replace(/^https:\/\/github\.com\//, "") : "";
     $("team-known").hidden = false; $("team-ask").hidden = true; say("team-st", "");
@@ -145,12 +156,53 @@ async function useTeam(t, pickId) {
     if (d.pick) showPick(d.pick);
     drawPicks(d);
   } catch (e) {
-    if (e.status === 401) askForTeam("That link isn't valid any more. Ask a teammate for the current one.");
+    if (e.status === 401) { store({ session: null }); askForTeam("I couldn't open your team. Sign in again."); }
     else say("team-st", e.message, "err");
   }
 }
-$("team-go").onclick = () => { const t = tokenFrom($("team-link").value); if (!t) return say("team-st", "That doesn't look like your team's audit link.", "err"); useTeam(t); };
-$("team-change").onclick = () => { try { localStorage.removeItem("cwg-audit-token"); } catch (e) {} store({ pick: null }); askForTeam(); $("team-link").focus(); };
+let code = "";
+$("code-go").onclick = async () => {
+  code = $("code").value.trim(); if (!code) return $("code").focus();
+  say("team-st", "Checking…");
+  try {
+    await call("roster", { code, q: "" });
+    try { localStorage.setItem("cwg-code", code); } catch (e) {}
+    $("code").readOnly = true; $("code-row").hidden = true; $("name-row").hidden = false; say("team-st", ""); $("name-q").focus();
+  } catch (e) { say("team-st", e.status === 401 ? "That isn't the class code. It's on the Canvas page." : e.message, "err"); }
+};
+$("code").addEventListener("keydown", e => { if (e.key === "Enter") $("code-go").click(); });
+(function nameSearch() {
+  const input = $("name-q"), ul = $("name-list"); let t = 0, people = [], on = -1;
+  const draw = () => { ul.hidden = !people.length; ul.innerHTML = ""; people.forEach((p, i) => { const li = document.createElement("li"); li.dataset.i = i; if (i === on) li.className = "on"; li.textContent = p.name; const sm = document.createElement("small"); sm.textContent = p.email; li.append(sm); ul.append(li); }); };
+  input.addEventListener("input", () => {
+    clearTimeout(t); const q = input.value.trim();
+    if (q.length < 2) { people = []; return draw(); }
+    t = setTimeout(async () => { try { people = (await call("roster", { code, q })).people; on = -1; draw(); } catch (e) { people = []; draw(); say("team-st", e.message, "err"); } }, 220);
+  });
+  input.addEventListener("keydown", e => {
+    if (ul.hidden) return;
+    if (e.key === "ArrowDown") { on = Math.min(on + 1, people.length - 1); draw(); e.preventDefault(); }
+    else if (e.key === "ArrowUp") { on = Math.max(on - 1, 0); draw(); e.preventDefault(); }
+    else if (e.key === "Enter" && on >= 0) { choose(people[on]); e.preventDefault(); }
+    else if (e.key === "Escape") { people = []; draw(); }
+  });
+  ul.addEventListener("mousedown", e => { const li = e.target.closest("li"); if (li) { choose(people[+li.dataset.i]); e.preventDefault(); } });
+  input.addEventListener("blur", () => setTimeout(() => { people = []; draw(); }, 150));
+  function choose(p) { input.value = p.name; people = []; draw(); signIn(p.email); }
+})();
+async function signIn(email, teamId) {
+  say("team-st", "Finding your team…");
+  try {
+    const d = await call("rabbitsignin", { code, email, team_id: teamId || null });
+    if (d.choose) {
+      const row = $("choose-row"); row.innerHTML = ""; row.hidden = false; say("team-st", "You're on more than one team. Which one?");
+      d.choose.forEach(t => { const b = document.createElement("button"); b.type = "button"; b.className = "ghost"; b.textContent = t.name; b.onclick = () => signIn(email, t.id); row.append(b); });
+      return;
+    }
+    store({ session: d.session, pick: null }); useTeam(d.session);
+  } catch (e) { say("team-st", e.message, "err"); }
+}
+$("team-change").onclick = () => { store({ session: null, pick: null, skipAudit: true }); askForTeam(); $("code").focus(); };
 
 /* ---------- the pick ---------- */
 function drawPicks(d) {
@@ -243,10 +295,13 @@ function drawZoom(d) {
 
 /* ---------- start ---------- */
 (function start() {
+  const st0 = load();
   const fromHash = tokenFrom(location.hash);
-  if (fromHash) history.replaceState(null, "", location.pathname);
-  let t = fromHash; try { t = t || localStorage.getItem("cwg-audit-token"); } catch (e) {}
-  if (t) useTeam(t, load().pick); else askForTeam();
+  if (fromHash) { history.replaceState(null, "", location.pathname); try { localStorage.setItem("cwg-audit-token", fromHash); } catch (e) {} store({ session: null, skipAudit: false }); return useTeam(fromHash, st0.pick); }
+  const st = load();
+  if (st.session) return useTeam(st.session, st.pick);
+  let t = null; if (!st.skipAudit) try { t = localStorage.getItem("cwg-audit-token"); } catch (e) {}
+  if (t) useTeam(t, st.pick); else askForTeam();
 })();
 </script>
 <div class="site-version" style="position:fixed;right:6px;bottom:4px;font:10px/1 system-ui,sans-serif;color:#999;opacity:.7;pointer-events:none">__SITE_VERSION__</div>

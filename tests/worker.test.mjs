@@ -272,3 +272,29 @@ test("rabbit: pick from the team's repo (with one retry), reload it, check a rea
   const other = await (await post("/audit/team", { code: "class123", me: "ccc3z@darden.virginia.edu", name: "Test R" })).json();
   assert.equal((await post("/audit/rabbitcheck", { token: other.token, id: r.pick.id, answers: { "Given": "x" } })).status, 404);
 });
+
+test("rabbit sign-in: class code first, then a name; finds the team (or the class team's); the key opens only the game", async () => {
+  wr("d1", "execute", "cwg", "--local", "--command",
+    "INSERT INTO roster (email, first, last, team) VALUES ('eee5v@darden.virginia.edu','Alan','Turing','Bunnies'),('fff6u@darden.virginia.edu','Kathleen','Booth','Bunnies'),('ggg7t@darden.virginia.edu','Lone','Wolf',NULL)");
+  const made = await (await post("/audit/team", { code: "class123", me: "eee5v@darden.virginia.edu", name: "Bunnies" })).json();
+  await post("/audit/zip", { token: made.token, files: [{ path: "a.js", text: "x" }] });
+  assert.equal((await post("/audit/rabbitsignin", { code: "nope", email: "eee5v@darden.virginia.edu" })).status, 401);
+  assert.equal((await post("/audit/rabbitsignin", { code: "class123", email: "zzz@darden.virginia.edu" })).status, 404);
+  assert.equal((await post("/audit/rabbitsignin", { code: "class123", email: "ggg7t@darden.virginia.edu" })).status, 404, "on no audit team and no class team");
+  const a = await (await post("/audit/rabbitsignin", { code: "class123", email: "EEE5V@darden.virginia.edu" })).json();
+  assert.equal(a.team.name, "Bunnies"); assert.ok(a.session);
+  // Not on the audit team, but the same class team: found through classmates.
+  const b = await (await post("/audit/rabbitsignin", { code: "class123", email: "fff6u@darden.virginia.edu" })).json();
+  assert.equal(b.team.name, "Bunnies");
+  const l = await (await post("/audit/rabbitload", { token: b.session })).json();
+  assert.equal(l.team.name, "Bunnies"); assert.equal(l.team.has_repo, true);
+  // The game key doesn't open the audit.
+  assert.equal((await post("/audit/load", { token: b.session })).status, 401);
+  assert.equal((await post("/audit/relink", { token: b.session })).status, 401);
+  // An instructor on several teams chooses.
+  wr("d1", "execute", "cwg", "--local", "--command", "UPDATE roster SET role = 'instructor' WHERE email = 'ccc3z@darden.virginia.edu'");
+  const c = await (await post("/audit/rabbitsignin", { code: "class123", email: "ccc3z@darden.virginia.edu" })).json();
+  assert.ok(c.choose.length >= 2);
+  const d = await (await post("/audit/rabbitsignin", { code: "class123", email: "ccc3z@darden.virginia.edu", team_id: c.choose[1].id })).json();
+  assert.equal(d.team.name, c.choose[1].name);
+});

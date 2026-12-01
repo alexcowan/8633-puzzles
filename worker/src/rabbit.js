@@ -4,6 +4,7 @@
 //   rabbitpick   choose a function (the Auditor's model reads the slice); stored, so the page can reload it
 //   rabbitload   the team's latest pick, or a given one, without the answers
 //   rabbitcheck  review a student's reading against the pick (the grader's model), then return the zoom-out
+//   rabbitsignin class code + the student's Darden email (from the roster type-ahead) → a game-only key
 // Nothing a student types is stored: the check is logged to the anonymous grading record like any puzzle.
 
 import { ENGINEERING_IDEAS } from "../../site/audit/rubric.js";
@@ -211,4 +212,37 @@ async function logGrade(env, results, error) {
       .bind(new Date().toISOString(), RABBIT_PUZZLE, results ? results.length : null, results ? results.filter(r => r.verdict === "ok").length : null,
         results ? JSON.stringify(results.map(r => ({ label: r.label, verdict: r.verdict }))) : null, error).run();
   } catch {}
+}
+
+// ---------- sign-in: class code, then your name ----------
+// Finds the audit team the student is on. If they were never added to it, falls back on their class team
+// (the Team column of the roster): the audit team that has the most of their classmates on it.
+export async function rabbitSignin(b, env, cors, { json, randomToken, sha256, classCodeOk, normEmail }) {
+  if (!classCodeOk(b, env)) return json({ error: "Wrong class code." }, 401, cors);
+  const email = normEmail(b.email);
+  const me = await env.DB.prepare("SELECT email, team FROM roster WHERE email = ?").bind(email).first();
+  if (!me) return json({ error: "I can't find you on the class roster." }, 404, cors);
+  const { results: teams } = await env.DB.prepare("SELECT id, name, members FROM audit_teams ORDER BY name").all();
+  let mine = teams.filter(t => JSON.parse(t.members).some(m => m.email === email));
+  if (!mine.length && me.team) {
+    const { results: mates } = await env.DB.prepare("SELECT email FROM roster WHERE team = ? AND email != ?").bind(me.team, email).all();
+    const set = new Set(mates.map(m => m.email));
+    let best = null, n = 0;
+    for (const t of teams) { const k = JSON.parse(t.members).filter(m => set.has(m.email)).length; if (k > n) { best = t; n = k; } }
+    if (best) mine = [best];
+  }
+  if (!mine.length) return json({ error: "I can't find your team. Your team's audit has to have your name on it: ask a teammate to add you on the audit page (Your team → members)." }, 404, cors);
+  // Instructors can be on several teams: they choose.
+  if (mine.length > 1 && !b.team_id) return json({ choose: mine.map(t => ({ id: t.id, name: t.name })) }, 200, cors);
+  const team = b.team_id ? mine.find(t => t.id === b.team_id) : mine[0];
+  if (!team) return json({ error: "That isn't one of your teams." }, 400, cors);
+  const token = randomToken();
+  await env.DB.prepare("INSERT INTO rabbit_sessions (token_hash, team_id, email, at) VALUES (?, ?, ?, ?)").bind(await sha256(token), team.id, email, new Date().toISOString()).run();
+  return json({ session: token, team: { name: team.name } }, 200, cors);
+}
+
+export async function rabbitTeam(env, token, sha256) {
+  if (!token || typeof token !== "string" || token.length > 100) return null;
+  const s = await env.DB.prepare("SELECT team_id FROM rabbit_sessions WHERE token_hash = ?").bind(await sha256(token)).first();
+  return s ? env.DB.prepare("SELECT * FROM audit_teams WHERE id = ?").bind(s.team_id).first() : null;
 }

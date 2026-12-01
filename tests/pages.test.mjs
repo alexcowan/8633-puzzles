@@ -55,8 +55,13 @@ function fakeGrader(sent) {
     if (url.includes("/quiz")) return route.fulfill({ headers: cors, body: JSON.stringify({ score: 1, of: 2, justChecking: false,
       grid: [{ part: 1, level: "F", got: 1, of: 1 }, { part: 2, level: "S", got: 0, of: 1 }],
       items: [{ id: "p1-gwt", part: 1, level: "F", credit: 1, explain: "FAKE-EXPLAIN right" }, { id: "p2-verify", part: 2, level: "S", credit: 0, explain: "FAKE-EXPLAIN wrong", practice: ["s7-three-tests.html"] }] }) });
+    if (url.endsWith("/audit/roster")) {
+      if (body.code !== "class123") return route.fulfill({ status: 401, headers: cors, body: JSON.stringify({ error: "Wrong class code." }) });
+      return route.fulfill({ headers: cors, body: JSON.stringify({ people: body.q ? [{ email: "ada@darden.virginia.edu", name: "Ada Lovelace" }] : [] }) });
+    }
+    if (url.endsWith("/audit/rabbitsignin")) return route.fulfill({ headers: cors, body: JSON.stringify({ session: "S".repeat(24), team: { name: "FAKE-TEAM" } }) });
     if (url.includes("/audit/rabbit")) {
-      if (body && body.token !== "T".repeat(24)) return route.fulfill({ status: 401, headers: cors, body: JSON.stringify({ error: "That team link isn't valid any more." }) });
+      if (body && body.token !== "T".repeat(24) && body.token !== "S".repeat(24)) return route.fulfill({ status: 401, headers: cors, body: JSON.stringify({ error: "That team link isn't valid any more." }) });
       const p = { id: "pick00000001", at: "2026-12-01T10:00:00Z", path: "src/search.js", start: 10, end: 14, name: "searchParts", kind: "function", note: "", skip: { call: "matches", line: 12 },
         code: ["function searchParts(q) {", "  const out = [];", "  for (const p of CATALOG) if (matches(p, q)) out.push(p);", "  return out;", "}"] };
       const team = { name: "FAKE-TEAM", repo_url: "https://github.com/x/y", has_repo: true };
@@ -206,11 +211,22 @@ test("s13-rabbit-hole.html: team from the audit link, a pick with real line numb
   assert.equal(await page.locator("#a-steps").inputValue(), "my a-steps");
   await ctx.close();
 });
-test("s13-rabbit-hole.html: no team link asks for one; a bad link says so", async () => {
-  const { ctx, page } = await openPage("s13-rabbit-hole.html");
+test("s13-rabbit-hole.html: no link: class code first, then a name, then the team", async () => {
+  const { ctx, page, sent } = await openPage("s13-rabbit-hole.html");
   assert.ok(await page.locator("#team-ask").isVisible());
-  await page.locator("#team-link").fill("https://x/audit.html#t=" + "B".repeat(24));
-  await page.locator("#team-go").click();
-  await page.getByText("isn't valid any more").waitFor({ timeout: 3000 });
+  assert.ok(await page.locator("#name-row").isHidden(), "no name search before the code");
+  await page.locator("#code").fill("wrong"); await page.locator("#code-go").click();
+  await page.getByText("isn't the class code").waitFor({ timeout: 3000 });
+  await page.locator("#code").fill("class123"); await page.locator("#code-go").click();
+  await page.locator("#name-q").waitFor({ state: "visible", timeout: 3000 });
+  await page.locator("#name-q").pressSequentially("Ada");
+  await page.locator("#name-list li").first().waitFor({ timeout: 3000 });
+  await page.locator("#name-list li").first().dispatchEvent("mousedown");
+  await page.getByText("FAKE-TEAM").waitFor({ timeout: 3000 });
+  const si = sent.filter(s => s.path === "/audit/rabbitsignin").at(-1).body;
+  assert.equal(si.code, "class123"); assert.equal(si.email, "ada@darden.virginia.edu");
+  assert.equal(sent.filter(s => s.path === "/audit/rabbitload").at(-1).body.token, "S".repeat(24));
+  // A reload stays signed in.
+  await page.reload(); await page.getByText("FAKE-TEAM").waitFor({ timeout: 3000 });
   await ctx.close();
 });
