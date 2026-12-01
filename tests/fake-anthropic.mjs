@@ -20,6 +20,16 @@ export function startFakeAnthropic(port) {
       res.writeHead(200, { "Content-Type": "application/json" });
       return res.end(JSON.stringify({ content: [{ type: "tool_use", name: "answer_question", input: { answer: "Because without it you have no ground truth." } }] }));
     }
+    if (b.tools && b.tools[0] && b.tools[0].name === "pick_function") {
+      // Skipping the Rabbit Hole: the first try names lines that aren't there, so the retry path runs too.
+      const retry = JSON.stringify(b.messages).includes("Your last pick didn't work");
+      const input = { path: "search.js", start_line: 1, end_line: retry ? 9 : 999, name: "searchParts", kind: "function", why_this_one: "It's the heart of the main story.",
+        skip: { call: "matches", line: 4, expect: "Says whether a part matches what was typed.", safe_because: "Its name and inputs say it all." },
+        reading: { does: "Finds the parts that match what Trent typed.", given: "The text typed and the catalog.", then: "A list of matching parts.", steps: ["Tidy the text", "Check each part", "Return the matches"] },
+        zoom: { story: "Trent finds a part by number.", mvc: "controller", mvc_note: "It sits between the search box and the catalog.", called_by: "app.js line 12", depends_on: "matches() and the catalog", idea: "determinism", idea_note: "Same input, same list (line 3).", one_level_down: "matches(), to see how case is handled." } };
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end(JSON.stringify({ content: [{ type: "tool_use", name: "pick_function", input }] }));
+    }
     if (b.tools && b.tools[0] && b.tools[0].name === "report_audit") {
       // The Auditor: a status per question id listed in the system prompt; round 1 asks one follow-up.
       const ids = (/one entry per question id, in order \((.*?)\)/.exec(b.system) || [, ""])[1].split(", ").filter(Boolean);

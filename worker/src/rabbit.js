@@ -1,0 +1,214 @@
+// Skipping the Rabbit Hole (Session 13): pick one function from a team's repo, have a student read it,
+// then zoom back out. It works from the same repo slice the Auditor read, so teams sign in with their
+// audit team link and enter nothing new. Routes (under /audit/, token required):
+//   rabbitpick   choose a function (the Auditor's model reads the slice); stored, so the page can reload it
+//   rabbitload   the team's latest pick, or a given one, without the answers
+//   rabbitcheck  review a student's reading against the pick (the grader's model), then return the zoom-out
+// Nothing a student types is stored: the check is logged to the anonymous grading record like any puzzle.
+
+import { ENGINEERING_IDEAS } from "../../site/audit/rubric.js";
+import { ANTHROPIC_URL, aiBody, aiHeaders, toolInput, apiError } from "./ai.js";
+
+export const RABBIT_PUZZLE = "s13-rabbit-hole";
+const MAX_PICKS = 16;          // per team: a few each for a team of four
+const MIN_LINES = 4, MAX_LINES = 60;
+const LABELS = ["What it does", "Given", "Then", "The steps", "The skip"];
+
+// Source files only, numbered, so the AI can cite lines and the page can show them.
+const SOURCE = /\.(html?|js|mjs|cjs|jsx|ts|tsx|vue|svelte|py|rb|go|java|kt|swift|dart|php|gs)$/i;
+const NOT_CODE = /(^|\/)(tests?|__tests__|spec|e2e|cypress|playwright)\/|\.(test|spec)\.[a-z]+$|(^|\/)(vite|webpack|rollup|babel|eslint|jest|vitest|tailwind|postcss|next|svelte)\.config\.[a-z]+$/i;
+
+export function numbered(slice) {
+  const code = slice.files.filter(f => SOURCE.test(f.path) && !NOT_CODE.test(f.path));
+  const other = slice.files.filter(f => !code.includes(f));
+  return [
+    "FILE TREE\n" + slice.tree.join("\n"),
+    "THE TEAM'S NOTES AND CONFIG (for context; don't pick from these):\n" + other.map(f => `===== ${f.path} =====\n${f.text.slice(0, 4000)}`).join("\n\n"),
+    "THEIR SOURCE FILES, WITH LINE NUMBERS (pick from these):\n" + code.map(f => `===== ${f.path} =====\n` + f.text.split("\n").map((l, i) => `${i + 1}| ${l}`).join("\n")).join("\n\n"),
+  ].join("\n\n");
+}
+
+// The lines the AI named, exactly as they are in the slice; or why they won't do.
+export function extract(slice, p) {
+  const f = slice.files.find(x => x.path === p.path);
+  if (!f) return { error: `${p.path} isn't one of the files I was given` };
+  const lines = f.text.split("\n");
+  const cut = lines.findIndex(l => l.startsWith("… [cut: file continues]"));
+  const last = cut === -1 ? lines.length : cut;
+  const start = Math.round(Number(p.start_line)), end = Math.round(Number(p.end_line));
+  if (!(start >= 1 && end >= start && end <= last)) return { error: `lines ${p.start_line}–${p.end_line} aren't all in ${p.path} (it has ${last} lines I can see)` };
+  if (end - start + 1 < MIN_LINES || end - start + 1 > MAX_LINES) return { error: `${end - start + 1} lines; pick something ${MIN_LINES}–${MAX_LINES} lines long` };
+  return { start, end, code: lines.slice(start - 1, end) };
+}
+
+const PICK_TOOL = {
+  name: "pick_function",
+  description: "Report the one function you picked for the student to read, your own reading of it, and the zoom-out.",
+  input_schema: {
+    type: "object",
+    properties: {
+      path: { type: "string", description: "File path exactly as in the slice" },
+      start_line: { type: "integer" }, end_line: { type: "integer", description: "Inclusive; the whole function, signature to closing line" },
+      name: { type: "string", description: "The function's name as written, or a short label if it's a block" },
+      kind: { type: "string", enum: ["function", "block"] },
+      why_this_one: { type: "string", description: "One sentence: why this function is worth reading for this team" },
+      skip: { type: "object", description: "One call inside the function the student should NOT open", properties: {
+        call: { type: "string", description: "The name as it appears in the code, e.g. validateOrder or fetch" },
+        line: { type: "integer", description: "The line number where it's called" },
+        expect: { type: "string", description: "What a reader can safely expect it does, from its name and what it's handed" },
+        safe_because: { type: "string", description: "Why it's safe to trust it without opening it (or what would make it unsafe)" },
+      }, required: ["call", "line", "expect", "safe_because"] },
+      reading: { type: "object", description: "Your own plain-language reading, which the student sees after they answer", properties: {
+        does: { type: "string", description: "One sentence: what it does for the user or the app" },
+        given: { type: "string", description: "What goes in: parameters, and any data it reads (state, storage, the page)" },
+        then: { type: "string", description: "What comes out or changes: return value, screen, saved data, a message sent" },
+        steps: { type: "array", items: { type: "string" }, description: "Three to six plain steps, in order" },
+      }, required: ["does", "given", "then", "steps"] },
+      zoom: { type: "object", properties: {
+        story: { type: "string", description: "Which user story or part of the happy path it serves, in the team's terms" },
+        mvc: { type: "string", enum: ["model", "view", "controller", "mixed"] },
+        mvc_note: { type: "string", description: "One sentence on why, or what's mixed together" },
+        called_by: { type: "string", description: "What calls it (file and line if you can see it), or say you couldn't see" },
+        depends_on: { type: "string", description: "What it leans on: other functions, data, a library or API" },
+        idea: { type: "string", enum: ENGINEERING_IDEAS },
+        idea_note: { type: "string", description: "One or two sentences: the idea as it shows up in these lines, good or bad, citing a line" },
+        one_level_down: { type: "string", description: "If the student wanted to go one level down, the one place worth opening next and why" },
+      }, required: ["story", "mvc", "mvc_note", "called_by", "depends_on", "idea", "idea_note", "one_level_down"] },
+      note: { type: "string", description: "Only if no clean function exists: say so plainly (that's a readability finding), else empty" },
+    },
+    required: ["path", "start_line", "end_line", "name", "kind", "why_this_one", "skip", "reading", "zoom"],
+  },
+};
+
+function pickSystem() {
+  return [
+    "You run a reading game called Skipping the Rabbit Hole for an MBA course, Coding with GPT, at Darden. Student teams of 2–4 vibe-coded an app with AI; most aren't trained engineers. Reading code is mostly knowing what not to read: you read a function, and you trust what it calls by name and by what it's handed, instead of opening everything.",
+    "Pick ONE function from the team's source files for a student to read. A good pick:",
+    "- is on the happy path of the app's main user story (the thing it's for), not setup, config, styling or a test;",
+    `- is ${MIN_LINES}–${MAX_LINES} lines (ideally 8–30), and someone who isn't an engineer could follow it with care;`,
+    "- calls at least one other function (ideally the team's own, else a library or API call) whose name says what it does, so the student can practice not opening it;",
+    "- is code the team wrote or changed, if the history or notes show they started from someone else's code.",
+    "If nothing fits because the code is one long component or file, pick a contained block (kind 'block') and say so plainly in the note: that's a readability finding, not a failure.",
+    "Use the exact path and line numbers shown. start_line is the first line of the function (its signature, or a comment directly above it), end_line its closing line.",
+    "Write your reading in plain words for an MBA reader, about what it does for the user and the app, not line by line. In the course, 'model' means the data model (MVC); call language models 'AI'. Stories never prescribe the implementation. The engineering ideas the course teaches: " + ENGINEERING_IDEAS.join(", ") + ".",
+    "Don't invent anything you can't see in the slice: if you can't see what calls it, say so.",
+    "Call the pick_function tool exactly once. Don't answer in text.",
+  ].join("\n");
+}
+
+export async function rabbitPick(b, env, team, cors, { json, fetchWithRetry, randomToken }) {
+  const m = await env.DB.prepare("SELECT repo_slice, doc_text FROM audit_material WHERE team_id = ?").bind(team.id).first();
+  if (!m || !m.repo_slice) return json({ error: "Your team hasn't given the Auditor its repo yet. Add it on the audit page (step 2), then come back." }, 400, cors);
+  const { count } = await env.DB.prepare("SELECT count(*) AS count FROM rabbit_picks WHERE team_id = ?").bind(team.id).first();
+  if (count >= MAX_PICKS) return json({ error: `Your team has used all ${MAX_PICKS} picks. Use one a teammate already has: it's in the list below.` }, 429, cors);
+  const slice = JSON.parse(m.repo_slice);
+  const { results: prev } = await env.DB.prepare("SELECT pick FROM rabbit_picks WHERE team_id = ? ORDER BY at").bind(team.id).all();
+  const taken = prev.map(r => JSON.parse(r.pick)).map(p => `${p.path} lines ${p.start}–${p.end} (${p.name})`);
+  const run = await env.DB.prepare("SELECT result FROM audit_runs WHERE team_id = ? AND result IS NOT NULL ORDER BY at DESC LIMIT 1").bind(team.id).first();
+  const u = run ? JSON.parse(run.result).understanding : null;
+  const content = [
+    `Team: ${team.name}.`,
+    u ? `What the Auditor understood them to be building: ${u.building} How they'd know it worked: ${u.how_you_know}` : "",
+    m.doc_text ? "Their product charter and design notes (excerpt):\n" + m.doc_text.slice(0, 8000) : "",
+    taken.length ? "Already picked for this team (pick something different):\n" + taken.join("\n") : "",
+    numbered(slice),
+  ].filter(Boolean).join("\n\n");
+
+  let input = null, why = "";
+  for (let attempt = 0; attempt < 2 && !input; attempt++) {
+    const user = attempt === 0 ? content : content + `\n\nYour last pick didn't work: ${why}. Pick again, using exact paths and line numbers from the numbered files.`;
+    let res;
+    try { res = await fetchWithRetry(env.ANTHROPIC_URL || ANTHROPIC_URL, { method: "POST", headers: aiHeaders(env), body: JSON.stringify(aiBody("auditor", { maxTokens: 6000, system: pickSystem(), tool: PICK_TOOL, user })) }); }
+    catch { return json({ error: "I couldn't reach the AI. Try again in a minute." }, 502, cors); }
+    if (!res.ok) return json({ error: "The AI is unavailable right now (" + res.status + ": " + apiError(await res.text()).slice(0, 160) + "). Try again in a minute." }, 502, cors);
+    const p = toolInput(await res.json(), "pick_function");
+    if (!p || !p.reading || !p.zoom) { why = "the reply was missing parts"; continue; }
+    const x = extract(slice, p);
+    if (x.error) { why = x.error; continue; }
+    input = { ...p, start: x.start, end: x.end, code: x.code };
+  }
+  if (!input) return json({ error: "I couldn't settle on a function this time (" + why + "). Try again." }, 502, cors);
+
+  // The skip has to be a call that's really in these lines; if it isn't, the page leaves that question out.
+  const s = input.skip || {};
+  const hit = input.code.findIndex(l => s.call && l.includes(String(s.call).replace(/\(.*$/, "")));
+  const skip = hit === -1 ? null : { call: String(s.call).replace(/\(.*$/, ""), line: input.start + hit, expect: String(s.expect || ""), safe_because: String(s.safe_because || "") };
+  const pick = {
+    path: input.path, start: input.start, end: input.end, code: input.code, name: String(input.name || ""),
+    kind: input.kind === "block" ? "block" : "function", why_this_one: String(input.why_this_one || ""), note: String(input.note || ""),
+    skip, reading: { does: String(input.reading.does || ""), given: String(input.reading.given || ""), then: String(input.reading.then || ""), steps: (Array.isArray(input.reading.steps) ? input.reading.steps : []).slice(0, 8).map(String) },
+    zoom: Object.fromEntries(Object.entries(input.zoom).map(([k, v]) => [k, String(v || "")])),
+  };
+  const id = randomToken().slice(0, 12), at = new Date().toISOString();
+  await env.DB.prepare("INSERT INTO rabbit_picks (id, team_id, at, pick) VALUES (?, ?, ?, ?)").bind(id, team.id, at, JSON.stringify(pick)).run();
+  return json({ pick: forPage(id, at, pick), ...(await picksLeft(env, team)) }, 200, cors);
+}
+
+// What the page sees before the student answers: the code and the question, not the readings.
+function forPage(id, at, p) {
+  return { id, at, path: p.path, start: p.start, end: p.end, code: p.code, name: p.name, kind: p.kind, note: p.note, skip: p.skip ? { call: p.skip.call, line: p.skip.line } : null };
+}
+async function picksLeft(env, team) {
+  const { results } = await env.DB.prepare("SELECT id, at, pick FROM rabbit_picks WHERE team_id = ? ORDER BY at").bind(team.id).all();
+  return { picks: results.map(r => { const p = JSON.parse(r.pick); return { id: r.id, at: r.at, path: p.path, start: p.start, end: p.end, name: p.name }; }), left: Math.max(0, MAX_PICKS - results.length) };
+}
+
+export async function rabbitLoad(b, env, team, cors, { json }) {
+  const m = await env.DB.prepare("SELECT repo_slice IS NOT NULL AS has_repo FROM audit_material WHERE team_id = ?").bind(team.id).first();
+  const row = b.id
+    ? await env.DB.prepare("SELECT * FROM rabbit_picks WHERE id = ? AND team_id = ?").bind(String(b.id), team.id).first()
+    : null;
+  return json({ team: { name: team.name, repo_url: team.repo_url, has_repo: !!(m && m.has_repo) }, pick: row ? forPage(row.id, row.at, JSON.parse(row.pick)) : null, ...(await picksLeft(env, team)) }, 200, cors);
+}
+
+export async function rabbitCheck(b, env, team, cors, { json, fetchWithRetry }) {
+  const row = await env.DB.prepare("SELECT * FROM rabbit_picks WHERE id = ? AND team_id = ?").bind(String(b.id || ""), team.id).first();
+  if (!row) return json({ error: "That pick isn't here any more. Pick again." }, 404, cors);
+  const p = JSON.parse(row.pick);
+  const a = b.answers || {};
+  const labels = p.skip ? LABELS : LABELS.slice(0, 4);
+  const items = labels.map(l => ({ label: l, answer: String(a[l] || "").slice(0, 1500) }));
+  if (items.every(i => !i.answer.trim())) return json({ error: "Write your reading first." }, 400, cors);
+  const code = p.code.map((l, i) => `${p.start + i}| ${l}`).join("\n");
+  const system = [
+    "You review a student's reading of one function from their own team's app, for an MBA course on coding with AI at Darden. Most students aren't trained engineers. You are not grading; you are telling them where their reading holds up and where it's thin. Be lenient on wording and terms, strict on engagement with these lines.",
+    "How to judge:",
+    "1. What it does: one sentence on what the function does for the user or the app. Plain words are better than jargon. A line-by-line description of the code, or a guess with no connection to these lines, is thin.",
+    "2. Given: the main inputs: its parameters, and any data it reads (app state, storage, the page, a request). Missing a minor one is fine; missing the main one is thin.",
+    "3. Then: what comes out or changes: the return value, what the user sees, data saved, a call or message sent. Side effects count.",
+    "4. The steps: three or more plain steps, in order, covering the main path through the function (branches can be one step: 'if X, it does Y'). It needn't mention every line. Repeating 'what it does' in other words is thin.",
+    p.skip ? `5. The skip: the student was told NOT to open ${p.skip.call}() (called on line ${p.skip.line}) and asked what they expect it does from its name and what it's handed. It passes if the expectation follows from the name and the arguments. It's fine if a detail is off; the point is reasoning from the outside. Blank, or 'I don't know', is thin.` : "",
+    "Here are the lines and your own reading of them, for reference (the student sees your reading after this):",
+    `${p.path}, lines ${p.start}–${p.end}:\n${code}`,
+    `Your reading. Does: ${p.reading.does} Given: ${p.reading.given} Then: ${p.reading.then} Steps: ${p.reading.steps.join(" / ")}` + (p.skip ? ` Skip: ${p.skip.expect}` : ""),
+    "Give one verdict per item, in this order: " + labels.join(", ") + ". 'ok' means the answer engages with these lines as above; 'thin' means something is missing. The note is one sentence, under 25 words, that says what is missing or what was well seen. Be plain and specific; do not restate the student's text.",
+    "Then one sentence of summary, under 30 words.",
+    "Report through the report_review tool.",
+  ].filter(Boolean).join("\n");
+  const tool = { name: "report_review", description: "Report one verdict per item, in order, and a one-sentence summary.", input_schema: { type: "object", properties: {
+    results: { type: "array", items: { type: "object", properties: { label: { type: "string" }, verdict: { type: "string", enum: ["ok", "thin"] }, note: { type: "string" } }, required: ["label", "verdict", "note"] } },
+    summary: { type: "string" } }, required: ["results", "summary"] } };
+  let res;
+  try { res = await fetchWithRetry(env.ANTHROPIC_URL || ANTHROPIC_URL, { method: "POST", headers: aiHeaders(env), body: JSON.stringify(aiBody("grader", { maxTokens: 1500, system, tool, user: "Student's reading (JSON):\n" + JSON.stringify(items) })) }); }
+  catch { await logGrade(env, null, "network"); return json({ error: "Grader unavailable (network). Try again in a minute." }, 502, cors); }
+  if (!res.ok) { await logGrade(env, null, "api " + res.status); return json({ error: "Grader unavailable (" + res.status + "). Try again in a minute." }, 502, cors); }
+  const parsed = toolInput(await res.json(), "report_review");
+  if (!parsed) { await logGrade(env, null, "unreadable"); return json({ error: "The grader returned something unreadable. Try again." }, 502, cors); }
+  const got = Array.isArray(parsed.results) ? parsed.results : [];
+  const norm = s => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const results = labels.map((l, i) => {
+    const r = got.find(x => x && norm(x.label) === norm(l)) || got[i];
+    return r ? { label: l, verdict: String(r.verdict).toLowerCase() === "ok" ? "ok" : "thin", note: String(r.note || "") } : { label: l, verdict: "thin", note: "No comment returned for this item." };
+  });
+  await logGrade(env, results, null);
+  return json({ results, summary: String(parsed.summary || ""), reading: p.reading, skip: p.skip, zoom: p.zoom, why_this_one: p.why_this_one }, 200, cors);
+}
+
+// The anonymous grading record, as for every puzzle: which puzzle, when, each item's verdict. Nothing typed.
+async function logGrade(env, results, error) {
+  try {
+    await env.DB.prepare("INSERT INTO grades (at, puzzle, items, ok, verdicts, error) VALUES (?, ?, ?, ?, ?, ?)")
+      .bind(new Date().toISOString(), RABBIT_PUZZLE, results ? results.length : null, results ? results.filter(r => r.verdict === "ok").length : null,
+        results ? JSON.stringify(results.map(r => ({ label: r.label, verdict: r.verdict }))) : null, error).run();
+  } catch {}
+}

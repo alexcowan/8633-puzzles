@@ -1,0 +1,253 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><script>/* Instructor reset: add ?reset to any puzzle URL to clear saved work on every puzzle (keeps the class code). */(function(){try{if(!/[?&]reset\b/.test(location.search))return;Object.keys(localStorage).forEach(function(k){if(k!=="cwg-code"&&(/^cwg-s\d/.test(k)||/^cwg-quiz/.test(k)||/^(ptr|pick|stf)-draft$/.test(k)||k==="gh-setup"))localStorage.removeItem(k);});location.replace(location.pathname);}catch(e){}})();</script><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Skipping the Rabbit Hole</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Abel&family=Bree+Serif&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="ws.css">
+<style>
+.page{max-width:860px;margin:0 auto;display:grid;gap:22px}
+.page>*{min-width:0}
+.ws p{margin:0 0 10px;max-width:68ch}
+.ws .where{font-family:var(--mono);font-size:13px;color:var(--muted);margin:0 0 6px}
+.ws pre.src{font-family:var(--mono);font-size:13px;line-height:1.55;background:var(--bg);border:1px solid var(--line-soft);border-radius:3px;padding:10px 0;overflow-x:auto;margin:6px 0 12px;color:var(--fg)}
+.ws pre.src span{display:block;padding:0 12px 0 54px;position:relative;white-space:pre;min-height:1.55em}
+.ws pre.src span::before{content:attr(data-n);position:absolute;left:0;width:40px;text-align:right;color:var(--muted)}
+.ws pre.src span.skip{background:var(--mark)}
+.ws .picks{margin:10px 0 0;padding:0;list-style:none;font-size:15px}
+.ws .picks li{margin:3px 0}
+.ws .picks button{font-size:13px;padding:2px 10px;margin-left:8px}
+.ws .picks .cur{color:var(--head)}
+.ws .mine{margin:6px 0 0;padding:8px 10px;background:var(--bg);border-left:3px solid var(--second);font-size:15px}
+.ws .mine ol{margin:4px 0 0}
+.ws dl.zoom{display:grid;grid-template-columns:170px minmax(0,1fr);gap:10px 16px;margin:0}
+.ws dl.zoom dt{font-family:var(--serif);color:var(--head)}
+.ws dl.zoom dd{margin:0}
+@media (max-width:620px){.ws dl.zoom{grid-template-columns:1fr}.ws dl.zoom dd{margin-bottom:8px}}
+.ws .st{font-size:15px}
+.ws .st.err{color:var(--bad)}
+.ws .st.ok{color:var(--ok)}
+</style></head><body>
+
+<main class="page">
+  <nav aria-label="Puzzles" style="font-size:14px;letter-spacing:.02em"><a href="index.html" style="color:var(--head);text-underline-offset:3px">← All puzzles</a></nav>
+
+  <header class="ws">
+    <div class="eyebrow">Coding with GPT · Session 13 · In class</div>
+    <h1>Skipping the rabbit hole</h1>
+    <p>Reading code is mostly knowing what not to read. I'll pick one function from your team's repo, one that matters to your app and that you can follow with a little care. You'll say what it does, what goes in, what comes out, and how it gets there. Then I'll show you my reading and zoom back out to where it sits in your app.</p>
+    <p class="muted">I read the same copy of your repo the Auditor read, so there's nothing to set up. If you've pushed big changes since your last audit, re-check your repo on the audit page first.</p>
+  </header>
+
+  <section class="ws panel" id="teampanel">
+    <h2>Your team</h2>
+    <div id="team-known" hidden>
+      <p><b id="team-name"></b> <span class="muted" id="team-repo"></span></p>
+      <button type="button" class="ghost" id="team-change">Not your team?</button>
+    </div>
+    <div id="team-ask" hidden>
+      <p>Paste your team's audit link (on the audit page, under "Your team's private link").</p>
+      <div class="row"><input type="text" id="team-link" placeholder="https://…/audit.html#t=…" autocomplete="off" style="flex:1 1 360px"><button type="button" id="team-go">Use this link</button></div>
+    </div>
+    <p class="st" id="team-st"></p>
+  </section>
+
+  <section class="ws panel" id="pickpanel" hidden>
+    <h2>The function</h2>
+    <div id="pick-none"><p>I'll read your repo and choose one. It takes about a minute.</p></div>
+    <div id="pick-shown" hidden>
+      <p class="where" id="pick-where"></p>
+      <p class="muted" id="pick-note" hidden></p>
+      <pre class="src" id="pick-code" aria-label="The function to read"></pre>
+    </div>
+    <div class="row"><button type="button" id="pick-go">Pick a function</button><span class="st" id="pick-st"></span></div>
+    <div id="team-picks" hidden>
+      <p class="muted" style="margin:14px 0 0">Your team's picks so far (<span id="picks-left"></span> left). Reading the same one as a teammate is fine, and makes for a better conversation.</p>
+      <ul class="picks" id="picks"></ul>
+    </div>
+  </section>
+
+  <section class="ws panel" id="readpanel" hidden>
+    <h2>Read it</h2>
+    <p class="muted">Plain words are better than code words. Saved in this browser as you type.</p>
+    <div class="q"><label for="a-does">1. What does it do? One sentence, about what it does for your user or your app, not line by line.</label><textarea id="a-does"></textarea></div>
+    <div class="q"><label for="a-given">2. Given: what goes in? Its inputs, and anything it reads along the way (the page, saved data, the app's state).</label><textarea id="a-given"></textarea></div>
+    <div class="q"><label for="a-then">3. Then: what comes out, or what changes? What it returns, what the user sees, what gets saved or sent.</label><textarea id="a-then"></textarea></div>
+    <div class="q"><label for="a-steps">4. The steps. How does it get from the Given to the Then? Three to six steps, in order, in plain words.</label><textarea id="a-steps" style="min-height:110px"></textarea></div>
+    <div class="q" id="q-skip"><label for="a-skip">5. The skip. Line <span id="skip-line"></span> calls <code id="skip-call"></code>. Don't open it. From its name and what it's handed, what do you expect it does?</label><textarea id="a-skip"></textarea></div>
+  </section>
+
+  <section class="ws rubric" id="rubric" hidden>
+    <div class="eyebrow">Be ready to explain</div>
+    <ol>
+      <li>What this function does for your user, in one sentence.</li>
+      <li>The line you'd point to if someone asked where your user story shows up in it.</li>
+      <li>One thing you chose not to read, and why that was safe (or wasn't).</li>
+    </ol>
+  </section>
+
+  <section class="ws panel" id="checkpanel" hidden>
+    <h2>Check my reading</h2>
+    <p class="muted">An AI reads your answers against these lines and tells you which hold up, then I show you my own reading and zoom out. Nothing is recorded.</p>
+    <div class="row"><button type="button" id="check">Check my reading</button><span class="st" id="check-st"></span></div>
+    <div id="feedback" style="margin-top:12px"></div>
+  </section>
+
+  <section class="ws panel" id="zoompanel" hidden>
+    <h2>Zoom out</h2>
+    <p id="z-why"></p>
+    <dl class="zoom">
+      <dt>The story it serves</dt><dd id="z-story"></dd>
+      <dt>Where it sits</dt><dd id="z-mvc"></dd>
+      <dt>Who calls it</dt><dd id="z-called"></dd>
+      <dt>What it leans on</dt><dd id="z-deps"></dd>
+      <dt id="z-idea-name"></dt><dd id="z-idea"></dd>
+      <dt>The hole you skipped</dt><dd id="z-skip"></dd>
+      <dt>One level down</dt><dd id="z-down"></dd>
+    </dl>
+  </section>
+</main>
+
+<script>
+const API = "https://shrill-wood-3253.acowan.workers.dev/audit/";
+const KEY = "cwg-s13-rabbit";
+const $ = id => document.getElementById(id);
+const LABELS = ["What it does", "Given", "Then", "The steps", "The skip"];
+const FIELDS = ["a-does", "a-given", "a-then", "a-steps", "a-skip"];
+let token = null, pick = null;
+
+function load() { try { return JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { return {}; } }
+function store(o) { try { localStorage.setItem(KEY, JSON.stringify({ ...load(), ...o })); } catch (e) {} }
+function say(id, text, cls) { const el = $(id); el.textContent = text || ""; el.className = "st" + (cls ? " " + cls : ""); }
+async function call(action, body) {
+  let r;
+  try { r = await fetch(API + action, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token, ...body }) }); }
+  catch (e) { throw new Error("I couldn't reach the server. Check your connection and try again."); }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(d.error || ("Error " + r.status)); e.status = r.status; throw e; }
+  return d;
+}
+
+/* ---------- team ---------- */
+function tokenFrom(s) { const m = /#t=([\w-]{20,})/.exec(s || "") || /^([\w-]{20,})$/.exec(String(s || "").trim()); return m ? m[1] : null; }
+function askForTeam(msg) {
+  token = null; $("team-known").hidden = true; $("team-ask").hidden = false;
+  ["pickpanel", "readpanel", "rubric", "checkpanel", "zoompanel"].forEach(id => $(id).hidden = true);
+  say("team-st", msg || "", msg ? "err" : "");
+}
+async function useTeam(t, pickId) {
+  token = t; say("team-st", "Finding your team…");
+  try {
+    const d = await call("rabbitload", { id: pickId || null });
+    try { localStorage.setItem("cwg-audit-token", t); } catch (e) {}
+    $("team-name").textContent = d.team.name;
+    $("team-repo").textContent = d.team.repo_url ? "· " + d.team.repo_url.replace(/^https:\/\/github\.com\//, "") : "";
+    $("team-known").hidden = false; $("team-ask").hidden = true; say("team-st", "");
+    $("pickpanel").hidden = false;
+    if (!d.team.has_repo) { $("pick-go").disabled = true; say("pick-st", "Your team hasn't given the Auditor its repo yet. Add it on the audit page, then come back.", "err"); return; }
+    if (d.pick) showPick(d.pick);
+    drawPicks(d);
+  } catch (e) {
+    if (e.status === 401) askForTeam("That link isn't valid any more. Ask a teammate for the current one.");
+    else say("team-st", e.message, "err");
+  }
+}
+$("team-go").onclick = () => { const t = tokenFrom($("team-link").value); if (!t) return say("team-st", "That doesn't look like your team's audit link.", "err"); useTeam(t); };
+$("team-change").onclick = () => { try { localStorage.removeItem("cwg-audit-token"); } catch (e) {} store({ pick: null }); askForTeam(); $("team-link").focus(); };
+
+/* ---------- the pick ---------- */
+function drawPicks(d) {
+  $("picks-left").textContent = d.left;
+  $("pick-go").textContent = pick ? "Pick a different one" : "Pick a function";
+  $("pick-go").disabled = d.left <= 0;
+  const ul = $("picks"); ul.innerHTML = "";
+  (d.picks || []).forEach(p => {
+    const li = document.createElement("li");
+    const label = document.createElement("span"); label.textContent = `${p.name} · ${p.path}:${p.start}–${p.end}`;
+    li.append(label);
+    if (pick && pick.id === p.id) { label.className = "cur"; li.append(" (reading)"); }
+    else { const b = document.createElement("button"); b.type = "button"; b.className = "ghost"; b.textContent = "Read this one"; b.onclick = () => openPick(p.id); li.append(b); }
+    ul.append(li);
+  });
+  $("team-picks").hidden = !(d.picks || []).length;
+}
+async function openPick(id) {
+  say("pick-st", "Opening…");
+  try { const d = await call("rabbitload", { id }); if (d.pick) showPick(d.pick); drawPicks(d); say("pick-st", ""); }
+  catch (e) { say("pick-st", e.message, "err"); }
+}
+function showPick(p) {
+  pick = p; store({ pick: p.id });
+  $("pick-none").hidden = true; $("pick-shown").hidden = false;
+  $("pick-where").textContent = `${p.path} · lines ${p.start}–${p.end}` + (p.kind === "block" ? " · a block, not a whole function" : "");
+  $("pick-note").hidden = !p.note; $("pick-note").textContent = p.note || "";
+  const pre = $("pick-code"); pre.innerHTML = "";
+  p.code.forEach((l, i) => { const s = document.createElement("span"); s.dataset.n = p.start + i; s.textContent = l; if (p.skip && p.start + i === p.skip.line) s.className = "skip"; pre.append(s); });
+  $("q-skip").hidden = !p.skip;
+  if (p.skip) { $("skip-line").textContent = p.skip.line; $("skip-call").textContent = p.skip.call + "()"; }
+  const saved = (load().answers || {})[p.id] || {};
+  FIELDS.forEach(f => $(f).value = saved[f] || "");
+  ["readpanel", "rubric", "checkpanel"].forEach(id => $(id).hidden = false);
+  $("zoompanel").hidden = true; $("feedback").innerHTML = ""; say("check-st", "");
+  $("pick-go").textContent = "Pick a different one";
+}
+$("pick-go").onclick = async () => {
+  $("pick-go").disabled = true; say("pick-st", "Reading your repo and choosing a function. This takes about a minute…");
+  try { const d = await call("rabbitpick", {}); showPick(d.pick); drawPicks(d); say("pick-st", ""); $("pick-shown").scrollIntoView({ behavior: "smooth", block: "start" }); }
+  catch (e) { say("pick-st", e.message, "err"); }
+  finally { $("pick-go").disabled = false; }
+};
+FIELDS.forEach(f => $(f).addEventListener("input", () => {
+  if (!pick) return; const all = load().answers || {};
+  all[pick.id] = { ...(all[pick.id] || {}), [f]: $(f).value }; store({ answers: all });
+}));
+
+/* ---------- check, then zoom out ---------- */
+$("check").onclick = async () => {
+  if (!pick) return;
+  const answers = {}; LABELS.forEach((l, i) => answers[l] = $(FIELDS[i]).value.trim());
+  if (!Object.values(answers).some(Boolean)) return say("check-st", "Write your reading first.", "err");
+  $("check").disabled = true; say("check-st", "Reading your answers…"); $("feedback").innerHTML = "";
+  try {
+    const d = await call("rabbitcheck", { id: pick.id, answers }); say("check-st", "");
+    const mine = { "What it does": d.reading.does, "Given": d.reading.given, "Then": d.reading.then, "The skip": d.skip ? d.skip.expect + " " + d.skip.safe_because : "" };
+    const ok = d.results.filter(x => x.verdict === "ok").length;
+    const fb = $("feedback");
+    const sc = document.createElement("div"); sc.className = "score"; sc.textContent = `${ok} of ${d.results.length}`; fb.append(sc);
+    d.results.forEach(x => {
+      const el = document.createElement("div"); el.className = "fbrow";
+      el.innerHTML = `<div class="fbhead"><b class="${x.verdict === "ok" ? "ok" : "thin"}">${x.verdict === "ok" ? "OK" : "THIN"}</b><span class="fblabel"></span></div><div></div><div class="mine"></div>`;
+      el.querySelector(".fblabel").textContent = x.label; el.children[1].textContent = x.note || "";
+      const m = el.querySelector(".mine");
+      if (x.label === "The steps") { m.textContent = "My read: "; const ol = document.createElement("ol"); d.reading.steps.forEach(s => { const li = document.createElement("li"); li.textContent = s; ol.append(li); }); m.append(ol); }
+      else if (mine[x.label]) m.textContent = "My read: " + mine[x.label];
+      else m.remove();
+      fb.append(el);
+    });
+    if (d.summary) { const p = document.createElement("p"); p.className = "muted"; p.style.marginTop = "8px"; p.textContent = d.summary; fb.append(p); }
+    drawZoom(d);
+  } catch (e) { say("check-st", e.message, "err"); }
+  finally { $("check").disabled = false; }
+};
+const MVC = { model: "The model: it's about the data and the rules for it.", view: "The view: it's about what the user sees.", controller: "A controller: it connects what the user does to the data and back.", mixed: "Mixed: it does more than one MVC job." };
+function drawZoom(d) {
+  const z = d.zoom;
+  $("z-why").textContent = d.why_this_one || "";
+  $("z-story").textContent = z.story;
+  $("z-mvc").textContent = (MVC[z.mvc] || "") + " " + z.mvc_note;
+  $("z-called").textContent = z.called_by;
+  $("z-deps").textContent = z.depends_on;
+  $("z-idea-name").textContent = z.idea ? z.idea.charAt(0).toUpperCase() + z.idea.slice(1) : "An engineering idea";
+  $("z-idea").textContent = z.idea_note;
+  $("z-skip").textContent = d.skip ? `${d.skip.call}(): ${d.skip.expect} ${d.skip.safe_because}` : "Nothing in these lines was worth skipping on purpose.";
+  $("z-down").textContent = z.one_level_down;
+  $("zoompanel").hidden = false;
+}
+
+/* ---------- start ---------- */
+(function start() {
+  const fromHash = tokenFrom(location.hash);
+  if (fromHash) history.replaceState(null, "", location.pathname);
+  let t = fromHash; try { t = t || localStorage.getItem("cwg-audit-token"); } catch (e) {}
+  if (t) useTeam(t, load().pick); else askForTeam();
+})();
+</script>
+<div class="site-version" style="position:fixed;right:6px;bottom:4px;font:10px/1 system-ui,sans-serif;color:#999;opacity:.7;pointer-events:none">__SITE_VERSION__</div>
+</body></html>

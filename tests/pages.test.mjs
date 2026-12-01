@@ -15,7 +15,7 @@ const PORT = 8766, BASE = `http://localhost:${PORT}/`;
 const GRADER = /shrill-wood-3253\.acowan\.workers\.dev/;
 // Errors a puzzle shows on purpose: the S4 warm-up's broken checkbox is the bug students find.
 const PLANTED = { "s4-checkbox.html": /Cannot read properties of null \(reading 'addEventListener'\)/ };
-const NO_GRADER = new Set(["index.html", "s1-warmup.html", "s2-github-setup.html", "s2-read-the-plan.html", "s4-seam.html", "terms.html", "stats.html", "syllabus.html", "quiz.html", "audit.html", "audit-results.html", "s13-the-rest.html", "s13-security-audit.html"]);
+const NO_GRADER = new Set(["index.html", "s1-warmup.html", "s2-github-setup.html", "s2-read-the-plan.html", "s4-seam.html", "terms.html", "stats.html", "syllabus.html", "quiz.html", "audit.html", "audit-results.html", "s13-the-rest.html", "s13-security-audit.html", "s13-rabbit-hole.html"]);
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml", ".jpg": "image/jpeg" };
 
 let server, browser;
@@ -55,6 +55,17 @@ function fakeGrader(sent) {
     if (url.includes("/quiz")) return route.fulfill({ headers: cors, body: JSON.stringify({ score: 1, of: 2, justChecking: false,
       grid: [{ part: 1, level: "F", got: 1, of: 1 }, { part: 2, level: "S", got: 0, of: 1 }],
       items: [{ id: "p1-gwt", part: 1, level: "F", credit: 1, explain: "FAKE-EXPLAIN right" }, { id: "p2-verify", part: 2, level: "S", credit: 0, explain: "FAKE-EXPLAIN wrong", practice: ["s7-three-tests.html"] }] }) });
+    if (url.includes("/audit/rabbit")) {
+      if (body && body.token !== "T".repeat(24)) return route.fulfill({ status: 401, headers: cors, body: JSON.stringify({ error: "That team link isn't valid any more." }) });
+      const p = { id: "pick00000001", at: "2026-12-01T10:00:00Z", path: "src/search.js", start: 10, end: 14, name: "searchParts", kind: "function", note: "", skip: { call: "matches", line: 12 },
+        code: ["function searchParts(q) {", "  const out = [];", "  for (const p of CATALOG) if (matches(p, q)) out.push(p);", "  return out;", "}"] };
+      const team = { name: "FAKE-TEAM", repo_url: "https://github.com/x/y", has_repo: true };
+      if (url.endsWith("/rabbitload")) return route.fulfill({ headers: cors, body: JSON.stringify({ team, pick: body.id ? p : null, picks: body.id ? [p] : [], left: body.id ? 15 : 16 }) });
+      if (url.endsWith("/rabbitpick")) return route.fulfill({ headers: cors, body: JSON.stringify({ pick: p, picks: [p], left: 15 }) });
+      return route.fulfill({ headers: cors, body: JSON.stringify({ results: Object.keys(body.answers).map(l => ({ label: l, verdict: "ok", note: "FAKE-NOTE " + l })), summary: "FAKE-SUMMARY",
+        reading: { does: "FAKE-DOES", given: "g", then: "t", steps: ["s1", "s2", "s3"] }, skip: { call: "matches", line: 12, expect: "FAKE-EXPECT", safe_because: "b" },
+        zoom: { story: "FAKE-STORY", mvc: "controller", mvc_note: "n", called_by: "c", depends_on: "d", idea: "readability", idea_note: "FAKE-IDEA", one_level_down: "FAKE-DOWN" }, why_this_one: "w" }) });
+    }
     if (url.includes("/comments")) return route.fulfill({ headers: cors, body: JSON.stringify({ comments: [{ id: "abc12345", i: "AC", t: "FAKE-COMMENT", at: "2026-10-30T10:00:00Z" }] }) });
     return route.fulfill({ status: 404, headers: cors, body: "{}" });
   };
@@ -171,5 +182,35 @@ test("quiz.html: sends name and every answer (no class code), then shows where t
   assert.match(shown, /Which test catches it\?/, "links practice for what was missed");
   // Reloading keeps the result on screen.
   await page.reload(); await page.getByText("FAKE-EXPLAIN wrong").waitFor({ timeout: 3000 });
+  await ctx.close();
+});
+
+test("s13-rabbit-hole.html: team from the audit link, a pick with real line numbers, check, then the zoom-out", async () => {
+  const { ctx, page, sent } = await openPage("s13-rabbit-hole.html#t=" + "T".repeat(24));
+  await page.getByText("FAKE-TEAM").waitFor({ timeout: 3000 });
+  assert.ok(!page.url().includes("#t="), "the token comes out of the address bar");
+  await page.locator("#pick-go").click();
+  await page.locator("#pick-code span").first().waitFor({ timeout: 3000 });
+  assert.equal(await page.locator("#pick-code span").first().getAttribute("data-n"), "10");
+  assert.equal(await page.locator("#pick-code span.skip").getAttribute("data-n"), "12");
+  assert.match(await page.locator("#q-skip").innerText(), /Line 12 calls matches\(\)/);
+  for (const f of ["a-does", "a-given", "a-then", "a-steps", "a-skip"]) await page.locator("#" + f).fill("my " + f);
+  await page.locator("#check").click();
+  await page.getByText("FAKE-IDEA").waitFor({ timeout: 3000 });
+  const chk = sent.filter(s => s.path === "/audit/rabbitcheck").at(-1).body;
+  assert.equal(chk.id, "pick00000001"); assert.equal(chk.token, "T".repeat(24)); assert.equal(chk.answers["The skip"], "my a-skip");
+  const shown = await page.locator("body").innerText();
+  for (const t of ["FAKE-NOTE The steps", "My read: FAKE-DOES", "FAKE-STORY", "FAKE-DOWN"]) assert.ok(shown.includes(t), t);
+  // A reload comes back to the same pick with the answers still there.
+  await page.reload(); await page.locator("#pick-code span").first().waitFor({ timeout: 3000 });
+  assert.equal(await page.locator("#a-steps").inputValue(), "my a-steps");
+  await ctx.close();
+});
+test("s13-rabbit-hole.html: no team link asks for one; a bad link says so", async () => {
+  const { ctx, page } = await openPage("s13-rabbit-hole.html");
+  assert.ok(await page.locator("#team-ask").isVisible());
+  await page.locator("#team-link").fill("https://x/audit.html#t=" + "B".repeat(24));
+  await page.locator("#team-go").click();
+  await page.getByText("isn't valid any more").waitFor({ timeout: 3000 });
   await ctx.close();
 });
