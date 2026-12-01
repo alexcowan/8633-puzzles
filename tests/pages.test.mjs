@@ -251,3 +251,13 @@ test("s13-rabbit-hole.html: no skip and no call site means neither shows; empty 
   assert.ok(!(await page.locator("#zoompanel").innerText()).includes("undefined"));
   await ctx.close();
 });
+
+test("s13-rabbit-hole.html?reset: a cold start, as a new student sees it", async () => {
+  const { ctx, page } = await openPage("s13-rabbit-hole.html#t=" + "T".repeat(24));
+  await page.getByText("FAKE-TEAM").waitFor({ timeout: 3000 });
+  await page.goto(BASE + "s13-rabbit-hole.html?reset", { waitUntil: "networkidle" });
+  assert.ok(!page.url().includes("reset"));
+  assert.ok(await page.locator("#team-ask").isVisible(), "asks for the class code again");
+  assert.deepEqual(await page.evaluate(() => [localStorage.getItem("cwg-audit-token"), localStorage.getItem("cwg-s13-rabbit")]), [null, null]);
+  await ctx.close();
+});
