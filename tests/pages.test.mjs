@@ -63,7 +63,7 @@ function fakeGrader(sent) {
     if (url.includes("/audit/rabbit")) {
       if (body && body.token !== "T".repeat(24) && body.token !== "S".repeat(24)) return route.fulfill({ status: 401, headers: cors, body: JSON.stringify({ error: "That team link isn't valid any more." }) });
       const p = { id: "pick00000001", at: "2026-12-01T10:00:00Z", path: "src/search.js", start: 10, end: 14, name: "searchParts", kind: "function", note: "", skip: { call: "matches", line: 12 },
-        call_site: { path: "src/app.js", line: 31, start: 29, code: ["a", "b", "const hits = searchParts(q);", "d", "e"] }, code: ["function searchParts(q) {", "  const out = [];", "  for (const p of CATALOG) if (matches(p, q)) out.push(p);", "  return out;", "}"] };
+        call_site: { path: "src/app.js", line: 31, start: 1, code: Array.from({ length: 90 }, (_, i) => i === 30 ? "const hits = searchParts(q);" : "// line " + (i + 1)) }, code: ["function searchParts(q) {", "  const out = [];", "  for (const p of CATALOG) if (matches(p, q)) out.push(p);", "  return out;", "}"] };
       const team = { name: "FAKE-TEAM", repo_url: "https://github.com/x/y", has_repo: true };
       if (url.endsWith("/rabbitload")) return route.fulfill({ headers: cors, body: JSON.stringify({ team, pick: body.id ? p : null, picks: body.id ? [p] : [], left: body.id ? 15 : 16 }) });
       if (url.endsWith("/rabbitpick")) return route.fulfill({ headers: cors, body: JSON.stringify({ pick: p, picks: [p], left: 15 }) });
@@ -203,6 +203,13 @@ test("s13-rabbit-hole.html: team from the audit link, a pick with real line numb
   await page.locator("#cs-go").click();
   assert.equal(await page.locator("#cs-code span.skip").innerText(), "const hits = searchParts(q);");
   assert.equal(await page.locator("#cs-code span.skip").getAttribute("data-n"), "31");
+  // The box scrolls, opens centered on the call, and "Back to the call" brings it back.
+  const centered = () => page.evaluate(() => { const p = document.getElementById("cs-code"), l = p.querySelector("span.skip"); const pr = p.getBoundingClientRect(), lr = l.getBoundingClientRect(); return p.scrollHeight > p.clientHeight && lr.top > pr.top && lr.bottom < pr.bottom; });
+  assert.ok(await centered(), "opens on the call");
+  await page.evaluate(() => { document.getElementById("cs-code").scrollTop = 0; });
+  assert.ok(!(await centered()));
+  await page.locator("#cs-home").click(); await page.waitForTimeout(600);
+  assert.ok(await centered(), "back to the call");
   for (const f of ["a-does", "a-given", "a-then", "a-steps", "a-skip"]) await page.locator("#" + f).fill("my " + f);
   await page.locator("#check").click();
   await page.getByText("FAKE-IDEA").waitFor({ timeout: 3000 });

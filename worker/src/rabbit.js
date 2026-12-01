@@ -13,6 +13,7 @@ import { ANTHROPIC_URL, aiBody, aiHeaders, toolInput, apiError } from "./ai.js";
 export const RABBIT_PUZZLE = "s13-rabbit-hole";
 const MAX_PICKS = 16;          // per team: a few each for a team of four
 const MIN_LINES = 4, MAX_LINES = 60;
+const CALL_CONTEXT = 60;      // lines either side of the call
 const LABELS = ["What it does", "Given", "Then", "The steps", "The skip"];
 
 // Source files only, numbered, so the AI can cite lines and the page can show them.
@@ -159,7 +160,7 @@ export async function rabbitPick(b, env, team, cors, { json, fetchWithRetry, ran
 function unstring(v) { if (typeof v !== "string") return v; try { return JSON.parse(v); } catch { return v; } }
 const isObj = v => v && typeof v === "object" && !Array.isArray(v);
 
-// A few lines around where the function is called, if the AI found it in the slice.
+// The lines around where the function is called (the page shows them in a scroll box, centered on the call), if the AI found it in the slice.
 export function callSite(slice, c) {
   if (!isObj(c)) return null;
   const f = slice.files.find(x => x.path === c.path); const n = Math.round(Number(c.line));
@@ -167,7 +168,7 @@ export function callSite(slice, c) {
   const lines = f.text.split("\n"); const cut = lines.findIndex(l => l.startsWith("… [cut: file continues]"));
   const last = cut === -1 ? lines.length : cut;
   if (n > last) return null;
-  const start = Math.max(1, n - 2), end = Math.min(last, n + 2);
+  const start = Math.max(1, n - CALL_CONTEXT), end = Math.min(last, n + CALL_CONTEXT);
   return { path: c.path, line: n, start, code: lines.slice(start - 1, end) };
 }
 
