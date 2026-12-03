@@ -275,3 +275,21 @@ test("s13-rabbit-hole.html?reset: a cold start, as a new student sees it", async
   assert.deepEqual(await page.evaluate(() => [localStorage.getItem("cwg-audit-token"), localStorage.getItem("cwg-s13-rabbit")]), [null, null]);
   await ctx.close();
 });
+
+test("s13-rabbit-hole.html: no repo on file asks for one, once, then picks", async () => {
+  const { ctx, page } = await openRabbit();
+  let hasRepo = false, repoBody = null;
+  await page.route(/rabbit(load|repo)$/, async route => {
+    const cors = { "access-control-allow-origin": "*", "content-type": "application/json" };
+    if (route.request().url().endsWith("rabbitrepo")) { hasRepo = true; repoBody = JSON.parse(route.request().postData()); return route.fulfill({ headers: cors, body: JSON.stringify({ access: "public" }) }); }
+    return route.fulfill({ headers: cors, body: JSON.stringify({ team: { name: "FAKE-TEAM", repo_url: hasRepo ? "https://github.com/x/y" : null, has_repo: hasRepo }, pick: null, picks: [], left: 16 }) });
+  });
+  await page.reload({ waitUntil: "networkidle" });
+  await page.locator("#repo-url").waitFor({ state: "visible", timeout: 3000 });
+  assert.ok(await page.locator("#pick-go").isHidden());
+  await page.locator("#repo-url").fill("https://github.com/x/y"); await page.locator("#repo-go").click();
+  await page.locator("#pick-go").waitFor({ state: "visible", timeout: 3000 });
+  assert.ok(await page.locator("#repo-ask").isHidden(), "not asked again once it's on file");
+  assert.equal(repoBody.repo_url, "https://github.com/x/y");
+  await ctx.close();
+});

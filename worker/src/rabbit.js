@@ -304,7 +304,10 @@ export async function rabbitSignin(b, env, cors, { json, randomToken, sha256, cl
     for (const t of teams) { const k = JSON.parse(t.members).filter(m => set.has(m.email)).length; if (k > n) { best = t; n = k; } }
     if (best) mine = [best];
   }
-  if (!mine.length) return json({ error: "I can't find your team. Your team's audit has to have your name on it: ask a teammate to add you on the audit page (Your team → members)." }, 404, cors);
+  // No audit team yet: make one for their class team (the game asks for the repo once). The audit page takes
+  // it over if the team starts the audit later (createTeam adopts teams the game made).
+  if (!mine.length && me.team) mine = [await gameTeam(env, me.team, email, randomToken, sha256)];
+  if (!mine.length) return json({ error: "I can't find you on a team. Ask your instructor to add you to your team, then try again." }, 404, cors);
   // Instructors can be on several teams: they choose.
   if (mine.length > 1 && !b.team_id) return json({ choose: mine.map(t => ({ id: t.id, name: t.name })) }, 200, cors);
   const team = b.team_id ? mine.find(t => t.id === b.team_id) : mine[0];
@@ -347,4 +350,13 @@ export async function rabbitReport(b, env, cors, { json }) {
       first_check_at: checks.length ? checks[0].at : null };
   });
   return json({ students }, 200, cors);
+}
+
+async function gameTeam(env, classTeam, email, randomToken, sha256) {
+  const { results: rows } = await env.DB.prepare("SELECT email, first, last, preferred FROM roster WHERE team = ? AND (role IS NULL OR role != 'instructor') ORDER BY last, first").bind(classTeam).all();
+  const members = rows.map(r => ({ email: r.email, name: `${r.preferred && r.preferred !== r.first ? r.preferred : r.first} ${r.last}`, google: r.email }));
+  const id = randomToken().slice(0, 12), now = new Date().toISOString();
+  await env.DB.prepare("INSERT INTO audit_teams (id, token_hash, name, project_type, created_at, created_by, members, updated_at) VALUES (?, ?, ?, NULL, ?, ?, ?, ?)")
+    .bind(id, await sha256(randomToken()), classTeam.slice(0, 60), now, "game:" + email, JSON.stringify(members), now).run();
+  return { id, name: classTeam.slice(0, 60), members: JSON.stringify(members) };
 }

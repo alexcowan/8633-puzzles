@@ -311,3 +311,32 @@ test("rabbit sign-in: class code first, then a name; finds the team (or the clas
   assert.equal(at.checks, 0); assert.equal(at.first_check_at, null);
   assert.ok(!rep.students.some(x => x.email === "ccc3z@darden.virginia.edu"), "instructors aren't listed");
 });
+
+test("rabbit: a class team with no audit team gets one from the game; repo asked only when missing; the audit page takes it over", async () => {
+  wr("d1", "execute", "cwg", "--local", "--command",
+    "INSERT INTO roster (email, first, last, team) VALUES ('hhh8s@darden.virginia.edu','Grace','Murray','Orion'),('iii9r@darden.virginia.edu','Katherine','Johnson','Orion'),('jjj0q@darden.virginia.edu','No','Team',NULL)");
+  assert.equal((await post("/audit/rabbitsignin", { code: "class123", email: "jjj0q@darden.virginia.edu" })).status, 404, "no class team, no audit team");
+  const a = await (await post("/audit/rabbitsignin", { code: "class123", email: "hhh8s@darden.virginia.edu" })).json();
+  assert.equal(a.team.name, "Orion");
+  const l = await (await post("/audit/rabbitload", { token: a.session })).json();
+  assert.equal(l.team.has_repo, false);
+  // A teammate finds the same team, not a second one.
+  const b = await (await post("/audit/rabbitsignin", { code: "class123", email: "iii9r@darden.virginia.edu" })).json();
+  assert.equal(b.team.name, "Orion");
+  const n = JSON.parse(wr("d1", "execute", "cwg", "--local", "--json", "--command", "SELECT count(*) AS n FROM audit_teams WHERE name = 'Orion'"))[0].results[0].n;
+  assert.equal(n, 1);
+  assert.equal((await post("/audit/rabbitrepo", { token: a.session, repo_url: "not a link" })).status, 400);
+  // Starting the audit later takes over the game's team instead of refusing.
+  const t = await post("/audit/team", { code: "class123", me: "iii9r@darden.virginia.edu", name: "Orion Audit" });
+  assert.equal(t.status, 200);
+  const tj = await t.json();
+  assert.ok(tj.token);
+  const team = JSON.parse(wr("d1", "execute", "cwg", "--local", "--json", "--command", "SELECT name, created_by, members FROM audit_teams WHERE name = 'Orion Audit'"))[0].results[0];
+  assert.equal(team.created_by, "iii9r@darden.virginia.edu");
+  assert.deepEqual(JSON.parse(team.members).map(m => m.email).sort(), ["hhh8s@darden.virginia.edu", "iii9r@darden.virginia.edu"]);
+  // The game's key still opens the same team.
+  assert.equal((await (await post("/audit/rabbitload", { token: a.session })).json()).team.name, "Orion Audit");
+  // Once a repo is on file, the game won't take another.
+  await post("/audit/zip", { token: tj.token, files: [{ path: "a.js", text: "x" }] });
+  assert.equal((await post("/audit/rabbitrepo", { token: a.session, repo_url: "https://github.com/x/y" })).status, 409);
+});

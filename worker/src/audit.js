@@ -48,6 +48,12 @@ export async function audit(request, env, path, cors) {
     if (action === "rabbitpick") return await rabbitPick(b, env, team, cors, helpers);
     if (action === "rabbitload") return await rabbitLoad(b, env, team, cors, helpers);
     if (action === "rabbitcheck") return await rabbitCheck(b, env, team, cors, helpers);
+    // The game asks for the repo only when the team has none on file.
+    if (action === "rabbitrepo") {
+      const m = await env.DB.prepare("SELECT repo_slice IS NOT NULL AS has FROM audit_material WHERE team_id = ?").bind(team.id).first();
+      if (m && m.has) return json({ error: "Your team's repo is already linked." }, 409, cors);
+      return await repo(b, env, team, cors);
+    }
   } catch (e) {
     return json({ error: "Something went wrong on my side: " + String(e && e.message || e).slice(0, 200) }, 500, cors);
   }
@@ -85,10 +91,23 @@ async function createTeam(b, env, cors) {
     if (r.role === "instructor") staff.add(r.email);
   }
   // Nobody on two teams, except instructors (who can join as many as they like, e.g. to test).
-  const { results: teams } = await env.DB.prepare("SELECT name, members FROM audit_teams").all();
+  const { results: teams } = await env.DB.prepare("SELECT id, name, members, created_by FROM audit_teams").all();
+  let adopt = null;
   for (const t of teams) {
     const taken = JSON.parse(t.members).map(m => m.email).filter(e => emails.includes(e) && !staff.has(e));
-    if (taken.length) return json({ error: `${taken.join(", ")} ${taken.length > 1 ? "are" : "is"} already on team "${t.name}". Ask that team for its link instead.` }, 409, cors);
+    if (!taken.length) continue;
+    // A team Escaping the Rabbit Hole made (so the team could link its repo there) has no link anyone holds:
+    // starting the audit takes it over, keeping its repo.
+    if (String(t.created_by || "").startsWith("game:") && !adopt) { adopt = t; continue; }
+    return json({ error: `${taken.join(", ")} ${taken.length > 1 ? "are" : "is"} already on team "${t.name}". Ask that team for its link instead.` }, 409, cors);
+  }
+  if (adopt) {
+    const token = randomToken(), now = new Date().toISOString();
+    const keep = JSON.parse(adopt.members).filter(m => !emails.includes(m.email));
+    await env.DB.prepare("UPDATE audit_teams SET token_hash = ?, name = ?, created_by = ?, members = ?, updated_at = ? WHERE id = ?")
+      .bind(await sha256(token), name, people[0].email, JSON.stringify([...people, ...keep]), now, adopt.id).run();
+    const team = await env.DB.prepare("SELECT * FROM audit_teams WHERE id = ?").bind(adopt.id).first();
+    return json({ token, ...(await view(env, team)) }, 200, cors);
   }
   const token = randomToken(), id = randomToken().slice(0, 12), now = new Date().toISOString();
   const type = b.project_type === "sponsored" ? "sponsored" : b.project_type === "de novo" ? "de novo" : null;
