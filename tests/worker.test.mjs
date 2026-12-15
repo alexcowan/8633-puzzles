@@ -238,6 +238,12 @@ test("audit: team setup from the roster, private link, materials, two rounds, in
   const res2 = await (await post("/audit/results", { code: "prof456" })).json();
   assert.deepEqual(res2.class_teams.map(c => [c.name, c.audit_team]), [["Pals", "Parts Pals"]]);
   assert.ok(res2.unassigned.some(m => m.email === "bbb2y@darden.virginia.edu"));
+  // A lost team link: the instructor issues a new one by team name; the new one works.
+  assert.equal((await post("/audit/teamlink", { code: "class123", name: "Parts Pals" })).status, 401);
+  assert.equal((await post("/audit/teamlink", { code: "prof456", name: "No Such Team" })).status, 404);
+  const nl = await (await post("/audit/teamlink", { code: "prof456", name: "parts pals" })).json();
+  assert.ok(nl.token);
+  assert.equal((await (await post("/audit/load", { token: nl.token })).json()).team.name, "Parts Pals");
 });
 
 // ---------- Escaping the Rabbit Hole (reads the repo slice the audit already has) ----------

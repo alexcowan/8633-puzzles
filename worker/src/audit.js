@@ -28,6 +28,7 @@ export async function audit(request, env, path, cors) {
     if (action === "team") return await createTeam(b, env, cors);
     if (action === "results") return await results(b, env, cors);
     if (action === "classteams") return await setClassTeams(b, env, cors);
+    if (action === "teamlink") return await instructorRelink(b, env, cors);
     const helpers = { json, fetchWithRetry, randomToken, sha256, classCodeOk, normEmail };
     if (action === "rabbitsignin") return await rabbitSignin(b, env, cors, helpers);
     if (action === "rabbitreport") return await rabbitReport(b, env, cors, helpers);
@@ -654,6 +655,16 @@ async function setClassTeams(b, env, cors) {
   const updated = res.reduce((n, r) => n + (r.meta && r.meta.changes || 0), 0);
   const missing = pairs.filter((_, i) => !(res[i].meta && res[i].meta.changes)).map(([e]) => e);
   return json({ updated, missing }, 200, cors);
+}
+
+// The instructor issues a new link for a team that lost theirs: { code, name }. The old link stops working;
+// the team's material and runs stay. Links are kept only as hashes, so a lost one can't be looked up.
+async function instructorRelink(b, env, cors) {
+  if (!env.INSTRUCTOR_CODE || String(b.code || "").trim() !== env.INSTRUCTOR_CODE) return json({ error: "Wrong instructor code." }, 401, cors);
+  const name = String(b.name || "").trim();
+  const { results: found } = await env.DB.prepare("SELECT * FROM audit_teams WHERE lower(name) = lower(?)").bind(name).all();
+  if (found.length !== 1) return json({ error: found.length ? `${found.length} teams are called "${name}".` : `No team called "${name}".` }, found.length ? 409 : 404, cors);
+  return relink(env, found[0], cors);
 }
 
 // ---------- helpers ----------
