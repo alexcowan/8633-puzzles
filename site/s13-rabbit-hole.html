@@ -74,6 +74,10 @@
       <p class="muted" id="pick-note" hidden></p>
       <pre class="src" id="pick-code" aria-label="The function to read"></pre>
     </div>
+    <div id="repo-ask" hidden>
+      <p>Your team hasn't linked its GitHub repo yet. Paste its link here. You only do this once: it's saved for everyone on your team, and for your audit if you run one.</p>
+      <div class="row"><input type="text" id="repo-url" placeholder="https://github.com/owner/repo" autocomplete="off" spellcheck="false" style="flex:1 1 320px"><button type="button" id="repo-go">Use this repo</button></div>
+    </div>
     <div class="row"><button type="button" id="pick-go">Pick a function</button><span class="st" id="pick-st"></span></div>
 </section>
 
@@ -161,7 +165,9 @@ async function useTeam(t, pickId) {
     $("team-repo").textContent = d.team.repo_url ? "· " + d.team.repo_url.replace(/^https:\/\/github\.com\//, "") : "";
     $("team-known").hidden = false; $("team-ask").hidden = true; say("team-st", "");
     $("pickpanel").hidden = false;
-    if (!d.team.has_repo) { $("pick-go").disabled = true; say("pick-st", "Your team hasn't given the Auditor its repo yet. Add it on the audit page, then come back.", "err"); return; }
+    $("repo-ask").hidden = !!d.team.has_repo; $("pick-none").hidden = !d.team.has_repo || !!pick;
+    if (!d.team.has_repo) { $("pick-go").hidden = true; say("pick-st", ""); return; }
+    $("pick-go").hidden = false;
     if (d.pick) showPick(d.pick);
     drawPicks(d);
   } catch (e) {
@@ -245,6 +251,17 @@ function rehome(smooth) {
   const pre = $("cs-code"), line = pre.querySelector("span.skip"); if (!line) return;
   pre.scrollTo({ top: line.offsetTop - pre.clientHeight / 2 + line.offsetHeight / 2, behavior: smooth ? "smooth" : "auto" });
 }
+$("repo-go").onclick = async () => {
+  const url = $("repo-url").value.trim(); if (!url) return $("repo-url").focus();
+  $("repo-go").disabled = true; say("pick-st", "Reading your repo…");
+  try {
+    const d = await call("rabbitrepo", { repo_url: url });
+    if (d.need === "access") { say("pick-st", `I can't see that repo. It's private, or the link is off. If it's private, have someone on your team add ${d.account} as a collaborator on GitHub (Settings → Collaborators → Add people), then click Use this repo again.`, "err"); return; }
+    say("pick-st", ""); useTeam(token, load().pick);
+  } catch (e) { say("pick-st", e.message, "err"); }
+  finally { $("repo-go").disabled = false; }
+};
+$("repo-url").addEventListener("keydown", e => { if (e.key === "Enter") $("repo-go").click(); });
 $("cs-go").onclick = () => { $("cs-shown").hidden = false; $("cs-go").hidden = true; rehome(false); };
 $("cs-home").onclick = () => rehome(true);
 $("pick-go").onclick = async () => {
